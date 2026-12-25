@@ -138,6 +138,14 @@ export const orders = pgTable(
   (t) => [index("orders_user_idx").on(t.userId)],
 );
 
+// Fixed-window request counters, kept in Postgres because serverless
+// instances don't share memory.
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(), // e.g. "eval-token:1.2.3.4"
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  count: integer("count").notNull(),
+});
+
 export type User = typeof users.$inferSelect;
 export type Restaurant = typeof restaurants.$inferSelect;
 export type Dish = typeof dishes.$inferSelect;
