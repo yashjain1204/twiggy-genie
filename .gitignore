@@ -44,6 +44,3 @@ next-env.d.ts
 # local scratch
 *.local.json
 evals/runs/
-
-# planning docs (kept local)
-/docs/
