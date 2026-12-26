@@ -14,6 +14,13 @@ npm run seed           # load 120 restaurants, 3,000 dishes and the demo users (
 npm run dev
 ```
 
+## Tests
+
+```bash
+npm test           # unit tests: diet rules, allergens, opening hours, ETA, simulator, cart fingerprint
+npm run test:int   # integration tests against the database in .env (cleans up after itself)
+```
+
 ## Test logins
 
 All demo users share the password `Twiggy@123`.
@@ -51,3 +58,4 @@ Logged-in users can also copy a personal MCP token from their profile page. Toke
 | Phase 0 | Claude Code (Opus 5.5) | Scaffolded the Next.js project, wrote `.gitignore`, `.env.example`, this README stub | Decided to keep `docs/` and `data/` in the repo; ran all git commits and pushes myself |
 | Phase 1 | Claude Code (Opus 5.5) | Wrote the database schema (7 tables), the first SQL migration and the seed script; ran them against Neon and verified counts; checked that city-centre coordinates sit among each city's restaurants | Chose migration files over direct push, the demo users and their password |
 | Phase 2 | Claude Code (Opus 5.5) | Wrote sign-up/login (bcrypt + JWT), profile API and pages, `/api/eval/token` with input normalisation, a Postgres-backed rate limiter and the landing page; tested every endpoint with curl (including forged tokens, bad input, and the rate limit) | Asked for the rate limit, ₹500 default budget, no password reset/email verification, Tailwind orange theme and a landing page |
+| Phase 3 | Claude Code (Opus 5.5) | Wrote the commerce layer (search, ETA, menu, cart, preview, place, track, cancel, simulator, eval-user cleanup) and 54 unit + integration tests; ran a mutation check to confirm the tests catch a removed expiry rule | Decided: own-city search only, `is_open` alone decides closed (not opening hours), out-of-city dishes allowed by id with a warning, tests on the main database, eval users deleted after 24 h |

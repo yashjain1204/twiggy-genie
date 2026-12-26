@@ -113,7 +113,7 @@ export const orderPreviews = pgTable(
   (t) => [index("order_previews_user_idx").on(t.userId)],
 );
 
-export type OrderItem = { dishId: string; name: string; price: number; quantity: number };
+export type OrderItem = { dishId: string; name: string; price: number; quantity: number; prepMinutes: number };
 
 export const orders = pgTable(
   "orders",

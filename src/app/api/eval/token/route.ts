@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { signToken } from "@/lib/auth/token";
 import { profileColumns } from "@/lib/auth/users";
 import { evalProfileSchema, firstError } from "@/lib/auth/validation";
+import { deleteExpiredEvalUsers } from "@/lib/commerce/cleanup";
 import { jsonError, readJson } from "@/lib/http";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -24,6 +25,9 @@ export async function POST(req: Request) {
   const parsed = evalProfileSchema.safeParse(await readJson(req));
   if (!parsed.success) return jsonError(400, firstError(parsed.error));
   const p = parsed.data;
+
+  // Housekeeping must never block token creation.
+  await deleteExpiredEvalUsers().catch((e) => console.error("eval user cleanup failed", e));
 
   const [user] = await db
     .insert(schema.users)
