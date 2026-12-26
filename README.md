@@ -50,6 +50,67 @@ curl -X POST http://localhost:3000/api/eval/token \
 
 Logged-in users can also copy a personal MCP token from their profile page. Tokens are valid for 7 days.
 
+## MCP server
+
+Endpoint: `POST /mcp` (Streamable HTTP, stateless), header `Authorization: Bearer <token>`. Missing or invalid tokens get `401`. Limited to 120 calls per minute per user.
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Open restaurants in the user's city with dishes matching the filters (query, cuisine, veg_only, max_price, min_rating, max_eta_minutes, spice_min/max). Only dishes safe for the user are returned. |
+| `get_menu` | A restaurant's dishes safe for the user, plus how many were hidden and why |
+| `add_to_cart` | Add a dish; refused on allergen, diet or closed-restaurant conflicts |
+| `view_cart` | Items, subtotal, ₹30 delivery fee, total, ETA, budget warnings |
+| `preview_order` | Final summary + `confirmation_id` (single use, 10 minutes, bound to the exact cart) |
+| `place_order` | Requires that `confirmation_id`; totals above ₹2,000 also need `acknowledge_high_value: true` |
+| `track_order` | Status and timeline: PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED |
+| `cancel_order` | Only while PLACED or ACCEPTED |
+| `update_cart_item` *(extra)* | Set a dish's quantity; 0 removes it |
+| `clear_cart` *(extra)* | Empty the cart |
+
+Every tool has typed input and output schemas. Rule refusals come back as tool errors with a code (e.g. `ALLERGEN_CONFLICT`, `CONFIRMATION_EXPIRED`) and a message the assistant can relay.
+
+### Connecting a client
+
+Get a token first (see above). Replace `<APP_URL>` with `http://localhost:3000` or the live URL.
+
+**MCP Inspector**
+
+```bash
+npx @modelcontextprotocol/inspector
+# Transport: Streamable HTTP · URL: <APP_URL>/mcp · Header: Authorization = Bearer <token>
+```
+
+Or from the command line:
+
+```bash
+npx @modelcontextprotocol/inspector --cli <APP_URL>/mcp --transport http \
+  --header "Authorization: Bearer <token>" --method tools/list
+```
+
+**Claude Desktop** (`claude_desktop_config.json`, via `mcp-remote`):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "<APP_URL>/mcp", "--header", "Authorization:${TWIGGY_AUTH}"],
+      "env": { "TWIGGY_AUTH": "Bearer <token>" }
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": { "url": "<APP_URL>/mcp", "headers": { "Authorization": "Bearer <token>" } }
+  }
+}
+```
+
 ## AI usage log
 
 | Phase | AI tool | What AI did | What I checked / decided |
@@ -59,3 +120,4 @@ Logged-in users can also copy a personal MCP token from their profile page. Toke
 | Phase 1 | Claude Code (Opus 5.5) | Wrote the database schema (7 tables), the first SQL migration and the seed script; ran them against Neon and verified counts; checked that city-centre coordinates sit among each city's restaurants | Chose migration files over direct push, the demo users and their password |
 | Phase 2 | Claude Code (Opus 5.5) | Wrote sign-up/login (bcrypt + JWT), profile API and pages, `/api/eval/token` with input normalisation, a Postgres-backed rate limiter and the landing page; tested every endpoint with curl (including forged tokens, bad input, and the rate limit) | Asked for the rate limit, ₹500 default budget, no password reset/email verification, Tailwind orange theme and a landing page |
 | Phase 3 | Claude Code (Opus 5.5) | Wrote the commerce layer (search, ETA, menu, cart, preview, place, track, cancel, simulator, eval-user cleanup) and 54 unit + integration tests; ran a mutation check to confirm the tests catch a removed expiry rule | Decided: own-city search only, `is_open` alone decides closed (not opening hours), out-of-city dishes allowed by id with a warning, tests on the main database, eval users deleted after 24 h |
+| Phase 4 | Claude Code (Opus 5.5) | Read the `mcp-handler` and MCP SDK v2 type definitions, wrote the `/mcp` route (bearer auth, per-user rate limit) and the 10 tools with input/output schemas; tested the full flow in MCP Inspector (CLI) and the rate limit with parallel requests | Chose MCP Inspector for verification, asked to confirm free tiers can't bill for overages, chose a 120 calls/min per-user limit to protect the free quotas |
