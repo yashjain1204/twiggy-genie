@@ -25,6 +25,7 @@ const USD_TO_INR = 85;
 
 type IntentResult = {
   id: number;
+  url?: string; // where this intent ran (older saved results: the local dev server)
   text: string;
   profile: Intent["profile"];
   turns: Turn[];
@@ -146,7 +147,7 @@ async function runIntent(url: string, intent: Intent, data: Dataset): Promise<In
   }
 
   const { checks, success } = grade(intent, turns, data, `City centre, ${intent.profile.city}`);
-  return { id: intent.id, text: intent.text, profile: intent.profile, turns, checks, success, finishedAt: new Date().toISOString() };
+  return { id: intent.id, url, text: intent.text, profile: intent.profile, turns, checks, success, finishedAt: new Date().toISOString() };
 }
 
 function percentile(values: number[], p: number): number {
@@ -155,7 +156,8 @@ function percentile(values: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
 }
 
-function report(results: IntentResult[], total: number, url: string) {
+function report(results: IntentResult[], total: number) {
+  const url = [...new Set(results.map((r) => r.url ?? "http://localhost:3000"))].join(" and ");
   const turns = results.flatMap((r) => r.turns);
   const latencies = turns.filter((t) => !t.error).map((t) => t.ms);
   const tokensIn = turns.reduce((s, t) => s + (t.usage?.inputTokens ?? 0), 0);
@@ -210,7 +212,7 @@ function report(results: IntentResult[], total: number, url: string) {
     `| Orders placed | ${summary.orders_placed} |`,
     `| Avg tool calls per intent | ${summary.avg_tool_calls_per_intent} |`,
     `| Latency per reply (avg / p95) | ${(summary.avg_latency_ms / 1000).toFixed(1)} s / ${(summary.p95_latency_ms / 1000).toFixed(1)} s |`,
-    `| Tokens in / out | ${tokensIn.toLocaleString("en-IN")} / ${tokensOut.toLocaleString("en-IN")} |`,
+    `| Tokens in / out | ${tokensIn.toLocaleString("en-US")} / ${tokensOut.toLocaleString("en-US")} |`,
     `| Replies by model | ${Object.entries(modelTurns).map(([m, n]) => `${m}: ${n}`).join(", ") || "-"} |`,
     `| Cost | ₹0 (Groq free tier); paid equivalent ≈ $${summary.paid_equivalent_usd} (≈ ₹${summary.paid_equivalent_inr}) |`,
     "",
@@ -291,7 +293,7 @@ async function main() {
   }
 
   const done = intents.map((i) => progress[i.id]).filter(Boolean);
-  const { summary, md } = report(done, intents.length, url);
+  const { summary, md } = report(done, intents.length);
   await writeFile("evals/results.json", JSON.stringify({ summary, results: done }, null, 2));
   await writeFile("evals/results.md", md);
   console.log(`\n${summary.passed}/${summary.intents_run} passed (${summary.task_success_pct}%). Report: evals/results.md`);

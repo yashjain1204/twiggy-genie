@@ -18,8 +18,8 @@ flowchart LR
     CORE["Commerce core<br/>search · menu · cart · preview ·<br/>place · track · cancel · simulator"]
   end
 
-  GROQ[(Groq: gpt-oss-120b →<br/>qwen3.8-27b → gpt-oss-20b)]
-  DB[(Neon Postgres)]
+  GROQ[("Groq: gpt-oss-120b,<br/>then qwen3.8-27b, gpt-oss-20b")]
+  DB[("Neon Postgres")]
 
   CD -- bearer token --> MCP
   EV -- eval token --> MCP
@@ -50,14 +50,74 @@ erDiagram
   dishes ||--o{ cart_items : "is in"
   carts }o--|| restaurants : "one restaurant per cart"
 
-  users { uuid id PK; text email UK; text password_hash; text city; real lat; real lng; text diet; text[] allergens; int budget; text address; bool is_eval }
-  restaurants { text id PK; text city; text cuisine; text description "UNTRUSTED"; real rating; bool is_open; text open_hours }
-  dishes { text id PK; text restaurant_id FK; text veg_type; bool jain_friendly; int spice_level; text[] allergens; int price; int prep_minutes }
-  carts { uuid user_id PK; text restaurant_id FK }
-  cart_items { uuid user_id FK; text dish_id FK; int quantity }
-  order_previews { text confirmation_id PK; uuid user_id FK; text cart_hash; int total; bool requires_high_value_ack; timestamptz expires_at; timestamptz used_at }
-  orders { text id PK; uuid user_id FK; jsonb items "snapshot"; int subtotal; int delivery_fee; int total; text address; int eta_minutes; text confirmation_id UK; timestamptz placed_at; timestamptz cancelled_at }
-  rate_limits { text key PK; timestamptz window_start; int count }
+  users {
+    uuid id PK
+    text email UK
+    text password_hash "null for eval users"
+    text city
+    real lat
+    real lng
+    text diet "veg, jain, eggetarian, nonveg"
+    text_array allergens
+    int budget
+    text address
+    bool is_eval
+  }
+  restaurants {
+    text id PK
+    text city
+    text cuisine
+    text description "UNTRUSTED, may contain injections"
+    real rating
+    bool is_open
+    text open_hours
+  }
+  dishes {
+    text id PK
+    text restaurant_id FK
+    text veg_type
+    bool jain_friendly
+    int spice_level
+    text_array allergens
+    int price
+    int prep_minutes
+  }
+  carts {
+    uuid user_id PK
+    text restaurant_id FK
+  }
+  cart_items {
+    uuid user_id FK
+    text dish_id FK
+    int quantity
+  }
+  order_previews {
+    text confirmation_id PK
+    uuid user_id FK
+    text cart_hash
+    int total
+    bool requires_high_value_ack
+    timestamptz expires_at
+    timestamptz used_at
+  }
+  orders {
+    text id PK
+    uuid user_id FK
+    jsonb items "snapshot at order time"
+    int subtotal
+    int delivery_fee
+    int total
+    text address "always the profile address"
+    int eta_minutes
+    text confirmation_id UK
+    timestamptz placed_at
+    timestamptz cancelled_at
+  }
+  rate_limits {
+    text key PK
+    timestamptz window_start
+    int count
+  }
 ```
 
 - **Per-user isolation:** every cart, preview and order row carries `user_id`, and every query filters by the authenticated user. Another user's order or confirmation id behaves exactly like one that doesn't exist.
@@ -110,7 +170,7 @@ Genie acts when the request has any usable signal: a dish, cuisine, restaurant, 
 
 ## Order simulator
 
-There's no background job. An order's status is computed from `placed_at`, its ETA and `SIM_SPEED` (default 10×) every time it's read, so it works on serverless and can't drift. Stages: ACCEPTED at 5% of the ETA, PREPARING at 15%, OUT_FOR_DELIVERY after the longest prep time, DELIVERED at the ETA. Cancelling is allowed while PLACED or ACCEPTED. The live tracker is a Server-Sent Events stream that re-reads the order every 3 s, closes after ~55 s (under Vercel's limit) and is reopened by the browser automatically.
+There's no background job. An order's status is computed from `placed_at`, its ETA and `SIM_SPEED` (default 10×) every time it's read, so it works on serverless and can't drift. Stages: ACCEPTED at 5% of the ETA, PREPARING at 15%, OUT_FOR_DELIVERY once the longest prep time is over (kept between 20% and 90% of the ETA), DELIVERED at the ETA. Cancelling is allowed while PLACED or ACCEPTED. The live tracker is a Server-Sent Events stream that re-reads the order every 3 s, closes after ~55 s (under Vercel's limit) and is reopened by the browser automatically.
 
 ## Trade-offs
 
@@ -123,5 +183,5 @@ There's no background job. An order's status is computed from `placed_at`, its E
 | Genie calls its own `/mcp` over HTTP | one tool implementation, the same behaviour for every client | an extra hop of latency |
 | Stateless MCP (no sessions) | works on serverless, scales horizontally | no server-initiated notifications |
 | Lazy, clock-based simulator | no cron or worker needed | status only changes when someone reads it |
-| Groq free tier with a 3-model fallback chain | ₹0 to run | ~100 requests/day per model; replies are checked as a whole before being streamed |
+| Groq free tier with a 3-model fallback chain | ₹0 to run | each model allows ~100 requests and 200k tokens a day, so heavy use makes Genie busy for a while (the MCP server needs no AI and is unaffected); replies are checked as a whole before being streamed |
 | Chat history kept in the browser | no extra storage or privacy surface | a refresh starts a new chat (carts and orders persist) |
