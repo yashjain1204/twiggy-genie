@@ -75,6 +75,10 @@ export function registerTools(server: McpServer) {
         spice_min: z.number().int().min(1).max(5).nullish().describe("1 mild .. 5 very spicy. 'Spicy' is usually 4+"),
         spice_max: z.number().int().min(1).max(5).nullish().describe("Use for 'less spicy' or 'mild' requests"),
         open_now: z.boolean().nullish().describe("Default true: hide closed restaurants"),
+        within_hours_now: z
+          .boolean()
+          .nullish()
+          .describe("Only restaurants inside their listed opening hours right now (India time), e.g. for late-night food"),
       }),
       outputSchema: searchOutput,
       annotations: { readOnlyHint: true },

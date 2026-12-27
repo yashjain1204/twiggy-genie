@@ -20,6 +20,7 @@ flowchart LR
 
   GROQ[("Groq: gpt-oss-120b,<br/>then qwen3.8-27b, gpt-oss-20b,<br/>then Google Gemini")]
   DB[("Neon Postgres")]
+  WX[("Open-Meteo<br/>live weather")]
 
   CD -- bearer token --> MCP
   EV -- eval token --> MCP
@@ -29,6 +30,7 @@ flowchart LR
   WEB --> AUTH
   CHAT -- "MCP client, user's own token" --> MCP
   CHAT <--> GROQ
+  CHAT -. suggestions .-> WX
   MCP --> CORE
   SSE --> CORE
   AUTH --> DB
@@ -183,6 +185,7 @@ There's no background job. An order's status is computed from `placed_at`, its E
 | Genie calls its own `/mcp` over HTTP | one tool implementation, the same behaviour for every client | an extra hop of latency |
 | Stateless MCP (no sessions) | works on serverless, scales horizontally | no server-initiated notifications |
 | Lazy, clock-based simulator | no cron or worker needed | status only changes when someone reads it |
+| Weather from Open-Meteo, used only when the user asks for a suggestion | free, no key; doesn't push Genie to act on vague requests | weather is per city centre, cached for 15 minutes |
 | Voice in the browser (Web Speech API) instead of a speech model | free, instant, no audio leaves the browser for our server | works in Chrome and Edge only; recognition quality depends on the browser |
 | Free models with a fallback chain (3 Groq models, then Gemini) | ₹0 to run | each model allows ~100 requests and 200k tokens a day, so heavy use makes Genie busy for a while (the MCP server needs no AI and is unaffected); replies are checked as a whole before being streamed |
 | Chat history kept in the browser | no extra storage or privacy surface | a refresh starts a new chat (carts and orders persist) |

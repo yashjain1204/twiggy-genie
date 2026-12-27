@@ -14,14 +14,6 @@ const DIET_LABEL: Record<string, string> = { veg: "Veg", jain: "Jain", eggetaria
 const CART_EFFECT = new Set(["add_to_cart", "update_cart_item", "clear_cart", "place_order", "cancel_order"]);
 const ORDER_TOOLS = new Set(["place_order", "track_order", "cancel_order"]);
 
-const SUGGESTIONS = [
-  "Something spicy under ₹300, quick please",
-  "A dessert that arrives in 30 minutes",
-  "Something light and healthy for dinner",
-  "My usual, please",
-  "Where is my last order?",
-];
-
 function toolParts(m: UIMessage): ToolPart[] {
   return m.parts.filter(isToolUIPart);
 }
@@ -32,7 +24,7 @@ function lastResult(m: UIMessage, tool: string) {
   return part ? toolResult(part) : undefined;
 }
 
-export function ChatApp({ profile }: { profile: Profile }) {
+export function ChatApp({ profile, suggestions }: { profile: Profile; suggestions: { context: string; chips: string[] } }) {
   const { messages, sendMessage, status, error, regenerate, clearError } = useChat();
   const [input, setInput] = useState("");
   const [cart, setCart] = useState<Cart | null>(null);
@@ -104,8 +96,11 @@ export function ChatApp({ profile }: { profile: Profile }) {
             <div className="space-y-4 py-6 text-center">
               <p className="text-lg font-semibold">Hi{profile.name ? ` ${profile.name}` : ""}! What are you in the mood for?</p>
               <p className="text-sm text-stone-500">Genie only suggests dishes that fit your diet and allergies, and always asks before ordering.</p>
+              <p className="text-sm font-medium text-stone-700">
+                {suggestions.context} in {profile.city}
+              </p>
               <div className="flex flex-wrap justify-center gap-2">
-                {SUGGESTIONS.map((s) => (
+                {suggestions.chips.map((s) => (
                   <button key={s} type="button" onClick={() => send(s)} className="rounded-full border border-stone-300 bg-white px-3 py-1.5 text-sm hover:border-brand-500 hover:text-brand-700">
                     {s}
                   </button>

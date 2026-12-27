@@ -187,7 +187,10 @@ export function genieModel() {
           ];
           step = await attempt((id) => bufferedStep(id, { ...params, prompt }));
         }
-        return { ...step.result, stream: replay(step.parts) };
+        // Text written alongside tool calls is the model thinking out loud ("Let's search for…");
+        // the real answer comes in the step after the tools ran, so only that text is shown.
+        const parts = step.parts.some((p) => p.type === "tool-call") ? step.parts.filter((p) => !p.type.startsWith("text-")) : step.parts;
+        return { ...step.result, stream: replay(parts) };
       },
       wrapGenerate: ({ params }) =>
         attempt((id) => {

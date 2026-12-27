@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import type { Dish, Restaurant, User } from "@/db/schema";
 import { SEARCH_LIMIT } from "./config";
 import { checkDish } from "./diet";
+import { withinOpenHours } from "./hours";
 import { dishView, restaurantView, travelFor } from "./views";
 
 export type SearchFilters = {
@@ -15,6 +16,7 @@ export type SearchFilters = {
   spice_min?: number;
   spice_max?: number;
   open_now?: boolean;
+  within_hours_now?: boolean;
 };
 
 // Filler words, and taste/speed/price words that belong in the filters (spice_min, max_eta_minutes, max_price),
@@ -59,6 +61,7 @@ export async function searchRestaurants(user: User, f: SearchFilters = {}) {
   const results = [];
   for (const r of restaurants) {
     if (openOnly && !r.isOpen) continue;
+    if (f.within_hours_now && !withinOpenHours(r.openHours)) continue; // e.g. late-night suggestions
     // Loose cuisine match: "Indian" finds North and South Indian, "dessert" finds Desserts.
     const cuisine = f.cuisine?.trim().toLowerCase().replace(/s$/, "");
     if (cuisine && !r.cuisine.toLowerCase().includes(cuisine)) continue;

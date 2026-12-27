@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LanguageModelV4Prompt, LanguageModelV4StreamPart } from "@ai-sdk/provider";
-import { replyProblem } from "@/lib/agent/check";
+import { replyProblem, userHasSignal } from "@/lib/agent/check";
 
 const reply = (text: string): LanguageModelV4StreamPart[] => [
   { type: "text-start", id: "t" },
@@ -71,6 +71,9 @@ describe("replyProblem", () => {
     expect(replyProblem(ask, afterSearch("a dessert under 150", { cuisine: "Desserts", max_price: 150 }, found))).toMatch(/Choose the single best/);
     expect(replyProblem(ask, afterSearch("which desserts are there?", { cuisine: "Desserts" }, found))).toBeNull();
     expect(replyProblem(ask, afterSearch("something nice", { veg_only: true }, found))).toBeNull(); // vague: asking is right
+    expect(replyProblem(ask, afterSearch("something nice", { query: "chaat" }, found))).toBeNull(); // even if the model made up a query
+    expect(userHasSignal("kuch bhi accha")).toBe(false);
+    expect(userHasSignal("jain food, gluten free")).toBe(true);
     const none = reply("There are no desserts in Hyderabad. Would something else do?");
     expect(replyProblem(none, afterSearch("a dessert under 150", { cuisine: "Desserts" }, "NO MATCH: nothing"))).toBeNull();
   });

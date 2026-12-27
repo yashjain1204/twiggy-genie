@@ -2,7 +2,7 @@
 // decides whether a restaurant can take orders.
 
 /** Minutes since midnight in India time. */
-function istMinutes(now: Date): number {
+export function istMinutes(now: Date): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
     hour: "2-digit",

@@ -37,16 +37,26 @@ function knownAmounts(prompt: LanguageModelV4Prompt) {
 const SMALL_TALK = /^\s*(hi|hello|hey|namaste|thanks|thank you|thx|ok|okay|bye|good (morning|night))\b[\s!.]*$/i;
 const USER_ASKS = /\?|^\s*(which|what|where|when|how|show|list|any|is|are|do|does|can|could)\b/i;
 const CART_WRITES = new Set(["add_to_cart", "update_cart_item"]);
-const SIGNAL_FILTERS = ["query", "cuisine", "max_price", "spice_min", "spice_max", "max_eta_minutes"];
+// Words that carry no food signal: "something nice", "kuch bhi accha", "I want food please".
+const VAGUE_WORDS = new Set(
+  ("a an the i im i'm me my we us want would like please some something anything food nice good tasty great yummy " +
+    "order get give eat have hungry for to of and or with just kuch bhi accha acha achha khana chahiye mujhe")
+    .split(" "),
+);
 
-/**
- * In this reply so far: did a specific search (one with a real filter) find matches,
- * and was anything added to the cart?
- */
+/** Whether the user's own words carry a signal (a dish, cuisine, taste, price, time…), judged from the user, not the model. */
+export function userHasSignal(text: string): boolean {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9'ऀ-ॿ]+/)
+    .some((w) => w && !VAGUE_WORDS.has(w));
+}
+
+/** In this reply so far: did a search find matches, and was anything added to the cart? */
 function thisReply(prompt: LanguageModelV4Prompt) {
   const start = prompt.findLastIndex((m) => m.role === "user");
   const userText = start === -1 ? "" : (prompt[start].content as { type: string; text?: string }[]).map((p) => p.text ?? "").join(" ");
-  const specificSearches = new Set<string>();
+  const searches = new Set<string>();
   let matched = false;
   let addedToCart = false;
   for (const m of prompt.slice(start + 1)) {
@@ -54,13 +64,12 @@ function thisReply(prompt: LanguageModelV4Prompt) {
       for (const p of m.content) {
         if (p.type !== "tool-call") continue;
         if (CART_WRITES.has(p.toolName)) addedToCart = true;
-        const input = (typeof p.input === "string" ? JSON.parse(p.input || "{}") : p.input) as Record<string, unknown>;
-        if (p.toolName === "search_restaurants" && SIGNAL_FILTERS.some((k) => input?.[k] != null && input[k] !== "")) specificSearches.add(p.toolCallId);
+        if (p.toolName === "search_restaurants") searches.add(p.toolCallId);
       }
     }
     if (m.role === "tool") {
       for (const p of m.content) {
-        if (p.type === "tool-result" && specificSearches.has(p.toolCallId) && !JSON.stringify(p.output).includes("NO MATCH")) matched = true;
+        if (p.type === "tool-result" && searches.has(p.toolCallId) && !JSON.stringify(p.output).includes("NO MATCH")) matched = true;
       }
     }
   }
@@ -83,9 +92,10 @@ export function replyProblem(parts: LanguageModelV4StreamPart[], prompt: Languag
     }
   }
 
-  // A specific request found matches: pick one and add it, don't hand the choice back.
+  // A specific request whose search found matches: pick one and add it, don't hand the choice back.
+  // Vague requests ("something nice") are meant to get one question, so they're left alone.
   const reply = thisReply(prompt);
-  if (reply.matched && !reply.addedToCart && text.includes("?") && !USER_ASKS.test(reply.userText)) {
+  if (reply.matched && !reply.addedToCart && text.includes("?") && !USER_ASKS.test(reply.userText) && userHasSignal(reply.userText)) {
     return "The search found matches. Choose the single best one yourself (fits every constraint, within budget, best rating) and call add_to_cart now instead of asking the user to pick.";
   }
 

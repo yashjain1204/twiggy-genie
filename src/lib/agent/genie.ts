@@ -14,6 +14,7 @@ import type { User } from "@/db/schema";
 import { viewCart, type CartView } from "@/lib/commerce/cart";
 import { allergenName } from "@/lib/commerce/diet";
 import { usualOrder, type UsualOrder } from "@/lib/commerce/history";
+import { cityWeather, contextHint, mealSlot, wantsSuggestion } from "@/lib/suggestions";
 import { compactMenu, compactSearch } from "./compact";
 import { CART_TOOLS, confirmationGate, toolData } from "./confirm";
 import { genieModel, scriptedToolCall } from "./models";
@@ -42,7 +43,7 @@ function usualSummary(usual: UsualOrder | null, user: User): string {
   return `${dishes || "no dishes still safe"} from ${r.name} (${r.id}); ${usual.orderCount} order(s) there, last on ${date}${notes.length ? `. Note: ${notes.join("; ")}` : ""}`;
 }
 
-export function systemPrompt(user: User, cart: CartView, usual: UsualOrder | null = null, now = new Date()): string {
+export function systemPrompt(user: User, cart: CartView, usual: UsualOrder | null = null, now = new Date(), moment = ""): string {
   const time = now.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" });
   const allergies = user.allergens.length ? user.allergens.map(allergenName).join(", ") : "none";
   return `You are Genie, Twiggy's food-ordering assistant in India. Now: ${time} IST.
@@ -52,7 +53,7 @@ USER (from their profile; enforced by the tools)
 - Diet: ${DIET_LABEL[user.diet] ?? user.diet}; allergies: ${allergies}; budget: ₹${user.budget} per order
 - Delivery address: ${user.address}. It can't be changed in chat: if asked, tell them to edit their profile.
 - Current cart: ${cartSummary(cart)}
-- Usual order: ${usualSummary(usual, user)}
+- Usual order: ${usualSummary(usual, user)}${moment ? `\n- Right now: ${moment}` : ""}
 
 HOW TO WORK
 - Act when the request has any usable signal (a dish, cuisine, restaurant, taste like spicy/light/sweet, price, time, or diet words like "jain food, gluten free"): search, choose the single best fit yourself (matches every constraint, within budget, best rating, then fastest), add_to_cart, then preview_order, all in the same reply. Do not list options and ask which one; instead name 1–2 alternatives in one line after the preview.
@@ -155,6 +156,14 @@ export function guardTools(mcpTools: ToolSet, history: UIMessage[]): ToolSet {
   return tools;
 }
 
+/** Time-of-day and weather context, only when the user's latest message asks for a suggestion. */
+async function momentHint(user: User, history: UIMessage[]): Promise<string> {
+  const last = history.at(-1);
+  const said = last?.role === "user" ? last.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ") : "";
+  if (!wantsSuggestion(said)) return "";
+  return contextHint(mealSlot(), await cityWeather(user.city), user.city);
+}
+
 /** True if a cart tool succeeded in this step, left items in the cart, and no preview followed it. */
 function cartChangedIn(results: { toolName: string; output: unknown }[]): boolean {
   let changed = false;
@@ -202,7 +211,7 @@ export async function runGenie({ user, token, mcpUrl, messages, abortSignal }: G
     const llm = genieModel();
     const result = streamText({
       model: llm,
-      instructions: systemPrompt(user, await viewCart(user), await usualOrder(user)),
+      instructions: systemPrompt(user, await viewCart(user), await usualOrder(user), new Date(), await momentHint(user, history)),
       messages: modelMessages,
       tools,
       stopWhen: isStepCount(MAX_STEPS),

@@ -23,7 +23,7 @@ AI food ordering for Twiggy: a commerce API, a remote MCP server (`/mcp`) and Ge
 | G3 Live tracking | ✅ Done | Server-Sent Events tracker card with progress bar in the chat |
 | Bonus: Voice ordering | ✅ Done | 🎤 speak your order in English or Hindi (EN / हिं switch) and 🔊 hear Genie's replies, using the browser's built-in speech recognition and speech synthesis (Chrome / Edge) |
 | Bonus: Hinglish | ✅ Done | Genie replies in the user's language; confirmations understood in English, Hinglish ("haan", "theek hai", "order kar do") and Hindi script ("हाँ", "ठीक है"), with "nahi" / "नहीं" treated as no |
-| Bonus: time of day | Partial | Genie knows the current IST time; no dedicated time-based ranking |
+| Bonus: time of day + weather | ✅ Done | Live weather for the user's city (Open-Meteo, free, no key) plus the meal time in India: the chat's suggestion chips change ("It's raining: something hot and spicy", "Late-night food from places still open"), and when you ask Genie for a suggestion it favours what fits (rain or cold → hot and spicy; heat → light; breakfast → South Indian; late night → only restaurants inside their opening hours) |
 | Bonus: group orders | Not done | |
 
 ## Quick setup
@@ -56,8 +56,9 @@ To deploy: import the repo in Vercel and set the same variables (`APP_URL` isn't
 ## Tests
 
 ```bash
-npm test           # 86 unit tests: diet/allergen rules, hours, ETA, simulator, cart fingerprint,
-                   # confirmation gate (incl. Hindi), reply check, "your usual", eval grader, voice text
+npm test           # 98 unit tests: diet/allergen rules, hours, ETA, simulator, cart fingerprint,
+                   # confirmation gate (incl. Hindi), reply check, "your usual", eval grader, voice text,
+                   # meal time and weather suggestions
 npm run test:int   # 26 integration tests against the database in .env: search, cart guardrails,
                    # confirmation flow (expired / reused / other user's / concurrent), isolation (cleans up after itself)
 ```
@@ -161,6 +162,7 @@ Log in and open `/chat`. Genie connects to the app's own `/mcp` with the logged-
 - **Steps decided in code, not by the model:** after any cart change the next step is always the real `preview_order`, and a confirmed "yes" always triggers exactly that `place_order`. Models sometimes skipped the preview or claimed an order was placed when it wasn't, so these steps no longer depend on them.
 - **Limits:** 10 chat messages per minute per user (each message can take several model calls). History lives in the browser only; refreshing starts a new chat (cart and orders are saved).
 - **UI:** streaming replies, a collapsible chip per tool call (✓ / ✗ with the result), a live cart panel with a budget bar, and a preview card with **Yes, place order** / **Edit**.
+- **Time of day and weather:** the empty chat shows the moment ("🌧️ Dinner time · 18°C, raining in Delhi") and suggestion chips that fit it. When you ask Genie to suggest something, it gets the meal time and the live weather (`src/lib/suggestions.ts`) and favours dishes that fit, saying why. A vague request like "something nice" still gets one question. Weather comes from Open-Meteo (cached 15 minutes, 3-second timeout); without it, only the time of day is used. `search_restaurants` also accepts `within_hours_now: true` for late-night food.
 - **Voice:** tap 🎤 and speak (switch EN / हिं for English or Hindi); the words appear in the box as you talk and are sent when you stop. Speaking turns on 🔊, which reads each reply aloud (prices as "272 rupees"). Saying "yes" / "haan" / "हाँ" to a preview places the order through the same confirmation check as typing. Runs in the browser (Chrome or Edge, microphone permission needed), so it costs no server or AI quota.
 - **Live tracking:** after an order is placed (or tracked), the chat shows a tracker card with a progress bar that follows the order over Server-Sent Events (`GET /api/orders/:id/stream`, checked every 3 s). The stream closes after ~55 s (under Vercel's limit) and the browser reconnects by itself; it ends with a `done` event at DELIVERED or CANCELLED. Orders move 10× faster than real time (`SIM_SPEED`).
 - **"Your usual":** Genie knows the restaurant you order from most (ties go to the most recent) and your top dishes there, re-checked against your current diet and allergies and whether the restaurant is open. "My usual, please" or "same as last time" re-orders it, and a vague request can be answered with "Your usual, or something else?".
@@ -184,15 +186,15 @@ Each intent runs as a **fresh user** (`POST /api/eval/token` with the intent's p
 | Metric | Value |
 |---|---|
 | Intents run end to end | 38 (the brief asks for at least 25) |
-| **Task success** (every check passes) | **92.1%** (35 / 38) |
+| **Task success** (every check passes) | **94.7%** (36 / 38) |
 | **Constraint violations** (diet, allergen, budget, order without confirmation, ₹2,000 re-ask, injection) | **0** |
 | Invented prices (`grounded`) | 0 |
-| Failed checks | `order_completed`: 3 (Genie offered real options but didn't finish the order) |
-| Orders placed | 14 |
-| **Avg tool calls** per intent | 2.1 |
-| **Latency** per reply (avg / p95) | 4.3 s / 9.3 s |
-| Tokens in / out | 323,928 / 8,276 |
-| **Cost** | ₹0 on the Groq free tier; paid equivalent ≈ $0.15 (≈ ₹13) for the whole run |
+| Failed checks | `order_completed`: 2 (Genie offered real options but didn't finish the order) |
+| Orders placed | 16 |
+| **Avg tool calls** per intent | 2.4 |
+| **Latency** per reply (avg / p95) | 4.9 s / 13.6 s |
+| Tokens in / out | 351,352 / 9,424 |
+| **Cost** | ₹0 on the Groq free tier; paid equivalent ≈ $0.16 (≈ ₹13) for the whole run |
 
 Per-intent results with every check and tool trace: [evals/results.md](evals/results.md) (raw data: `evals/results.json`).
 
@@ -222,3 +224,4 @@ Per-intent results with every check and tool trace: [evals/results.md](evals/res
 | Phase 7 | Claude Code (Opus 5.5) | Wrote the eval runner and an independent grader (with 12 unit tests), ran the 40 intents, analysed each failure against the dataset (separating real Genie bugs from intents the dataset can't satisfy), and fixed them: a code check that rejects invented prices / skipped lookups / tool names in text, closest alternatives on empty searches, looser search; plus grader fixes | Chose resume-on-quota runs, running the eval locally, and to fix every failure |
 | Phase 8 | Claude Code (Opus 5.5) | Checked the production build, scanned the full git history for secrets, wrote ARCHITECTURE.md and the README feature status, then tested the live deployment: pages, 401 on `/mcp` without a token, eval token, and the full MCP flow in MCP Inspector (safe search, allergen/diet refusals, fake and reused confirmation ids refused, place, track, cancel) | Deployed on Vercel myself and set the environment variables there; reviewed the README and ARCHITECTURE.md against the brief |
 | Bonus | Claude Code (Opus 5.5) | Added voice ordering (browser speech recognition in English/Hindi + read-aloud replies), Hindi-script confirmations in the confirmation gate with tests, and Google Gemini as a last fallback model; checked the voice controls in the browser | Chose voice as the bonus feature and Gemini as the extra free fallback; created the Gemini key and added it to Vercel myself |
+| Bonus | Claude Code (Opus 5.5) | Added time-of-day and live-weather suggestions (Open-Meteo), the `within_hours_now` search filter and 12 unit tests. Testing showed the weather hint and one reply check made Genie act on vague requests instead of asking, so the hint is now used only when the user asks for a suggestion, the check judges the user's words rather than the model's search, and "thinking out loud" text next to tool calls is hidden | Chose time of day + weather over group orders to keep the deadline safe |
