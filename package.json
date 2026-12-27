@@ -12,7 +12,8 @@
     "seed": "tsx scripts/seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run tests/unit",
-    "test:int": "vitest run tests/integration"
+    "test:int": "vitest run tests/integration",
+    "eval": "tsx evals/run.ts"
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.102",

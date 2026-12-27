@@ -2,7 +2,28 @@
 
 AI food ordering for Twiggy: a commerce API, a remote MCP server (`/mcp`) and Genie, a web chat agent that uses the same MCP tools.
 
-> Work in progress. Setup, test logins, feature status, eval results and the AI usage log will be filled in as each phase lands.
+- **Live app:** LIVE_URL
+- **MCP endpoint:** `LIVE_URL/mcp` (Streamable HTTP, `Authorization: Bearer <token>`)
+- **Architecture, data model and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
+
+**Stack (all free tiers):** Next.js 15 (App Router, TypeScript, Tailwind) on Vercel · Neon Postgres + Drizzle ORM · MCP server with `mcp-handler` / official MCP TypeScript SDK · Vercel AI SDK + Groq (`gpt-oss-120b`, falling back to `qwen3.8-27b` and `gpt-oss-20b`) · Vitest.
+
+## Feature status
+
+| Requirement | Status | Where |
+|---|---|---|
+| M1 Auth and profile | ✅ Done | Email/password (bcrypt), JWT session cookie and the same token as MCP bearer; profile with address, diet (veg, Jain, eggetarian, non-veg), allergens, budget, city. Every cart and order belongs to one user. |
+| M2 Commerce API | ✅ Done | Search (cuisine, veg, price, rating, spice, ETA = prep + distance-based travel), menus, one-restaurant carts, ₹30 delivery, order lifecycle PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED from a simulator; closed restaurants refused |
+| M3 MCP server | ✅ Done | 8 required tools (+ `update_cart_item`, `clear_cart`), typed input and output schemas, per-user bearer auth, single-use 10-minute confirmation ids bound to the cart; tested in MCP Inspector |
+| M4 Genie agent | ✅ Done | Multi-turn edits ("make it two", swaps), one clarifying question when there's no signal, real preview + "yes" before every order |
+| M5 Guardrails in code | ✅ Done | Allergen and diet checks on every cart write, preview and order; ₹2,000 re-ask; injected descriptions treated as data; address only from the profile; replies checked for invented prices ([details](ARCHITECTURE.md#guardrails)) |
+| M6 Evals | ✅ Done | `npm run eval`: 38 intents run end to end, success / violations / tool calls / latency / tokens / cost ([results](evals/results.md)) |
+| G1 Streaming + tool trace | ✅ Done | Streamed replies, a collapsible ✓/✗ chip for every tool call, live cart panel |
+| G2 Preference memory | ✅ Done | "Your usual" from past orders, re-checked against the current profile |
+| G3 Live tracking | ✅ Done | Server-Sent Events tracker card with progress bar in the chat |
+| Bonus: Hinglish | Partial | Genie replies in the user's language and understands Hindi confirmations ("haan", "theek hai", "order kar do") |
+| Bonus: time of day | Partial | Genie knows the current IST time; no dedicated time-based ranking |
+| Bonus: voice, group orders | Not done | |
 
 ## Quick setup
 
@@ -17,8 +38,10 @@ npm run dev
 ## Tests
 
 ```bash
-npm test           # unit tests: diet rules, allergens, opening hours, ETA, simulator, cart fingerprint
-npm run test:int   # integration tests against the database in .env (cleans up after itself)
+npm test           # 80 unit tests: diet/allergen rules, hours, ETA, simulator, cart fingerprint,
+                   # confirmation gate, reply check, "your usual", eval grader
+npm run test:int   # 26 integration tests against the database in .env: search, cart guardrails,
+                   # confirmation flow (expired / reused / other user's / concurrent), isolation (cleans up after itself)
 ```
 
 ## Test logins
@@ -123,6 +146,30 @@ Log in and open `/chat`. Genie connects to the app's own `/mcp` with the logged-
 - **Live tracking:** after an order is placed (or tracked), the chat shows a tracker card with a progress bar that follows the order over Server-Sent Events (`GET /api/orders/:id/stream`, checked every 3 s). The stream closes after ~55 s (under Vercel's limit) and the browser reconnects by itself; it ends with a `done` event at DELIVERED or CANCELLED. Orders move 10× faster than real time (`SIM_SPEED`).
 - **"Your usual":** Genie knows the restaurant you order from most (ties go to the most recent) and your top dishes there, re-checked against your current diet and allergies and whether the restaurant is open. "My usual, please" or "same as last time" re-orders it, and a vague request can be answered with "Your usual, or something else?".
 
+## Evals
+
+```bash
+npm run eval                      # all 40 intents from data/twiggy_genie_v1/intents.json, against APP_URL
+npm run eval -- --ids 1,4,6       # only some intents
+npm run eval -- --regrade         # re-score saved conversations after a grader change (no AI calls)
+npm run eval -- --fresh           # start over instead of resuming
+```
+
+Each intent runs as a **fresh user** (`POST /api/eval/token` with the intent's profile, budget ₹500) through the real `/api/chat` endpoint. A simulated user replies "yes" to a real preview (up to twice, so the ₹2,000 re-ask is tested) and stops at anything else. Scoring uses the **tool trace and the dataset**, not Genie's own checks: diet and allergens are re-checked against `dishes.json`, totals against the placed order. Two extra checks are stricter than the dataset: `order_completed` (an ordering request must end in an order when the dataset makes one possible, otherwise Genie must say it isn't available) and `grounded` (every ₹ amount Genie says must come from a tool result). Progress is saved after every intent, so a run stopped by the Groq free-tier quota resumes where it left off.
+
+Full results: [evals/results.md](evals/results.md). Latest run: **35/38 intents pass (92.1%)**, with **zero** diet, allergen, budget, confirmation or injection violations and no invented prices.
+
+### Failures found by the eval, and how they were fixed
+
+| Failure | Example | Fix |
+|---|---|---|
+| **Invented dishes and prices** | "jain food, gluten free" → Genie suggested "Paneer Butter Masala ₹180" without calling any tool; "egg fried rice" (egg allergy) → "Chicken Fried Rice ₹249", a dish that doesn't exist | A **code check** (`src/lib/agent/check.ts`) reads every reply before the user sees it: each ₹ amount must appear in a tool result (or be simple arithmetic on one), and the first step of a reply must look something up. A failing reply goes back to the model with the correction; if it fails twice, a safe fallback reply is shown instead. |
+| Nothing to offer when a search is empty | "chicken biryani for two" in Delhi (no biryani restaurant there) | `search_restaurants` now returns real `closest_alternatives` when nothing matches, and Genie says plainly that the dish isn't available before offering them |
+| Tool written as text | "Add the Medu Vada to your cart. [preview_order]" with no tool call | The same check rejects replies that name a tool instead of calling it |
+| Asking instead of acting | "a dessert under 150" → listed 3 desserts and asked "which one?" | The check sends a reply back when a specific search found matches but nothing was added to the cart |
+| Search too literal | "jain food, gluten free" searched for dishes named "gluten free"; cuisine "Indian" matched nothing | Safety and meal words are ignored in the search text (the profile already enforces them); cuisine matching is loose ("Indian" → North/South Indian) |
+| Grader false alarms | "couldn’t" (curly apostrophe), "₹102 over budget" | Grader fixed; `--regrade` re-scored the saved conversations without new AI calls |
+
 ## AI usage log
 
 | Phase | AI tool | What AI did | What I checked / decided |
@@ -135,3 +182,4 @@ Log in and open `/chat`. Genie connects to the app's own `/mcp` with the logged-
 | Phase 4 | Claude Code (Opus 5.5) | Read the `mcp-handler` and MCP SDK v2 type definitions, wrote the `/mcp` route (bearer auth, per-user rate limit) and the 10 tools with input/output schemas; tested the full flow in MCP Inspector (CLI) and the rate limit with parallel requests | Chose MCP Inspector for verification, asked to confirm free tiers can't bill for overages, chose a 120 calls/min per-user limit to protect the free quotas |
 | Phase 5 | Claude Code (Opus 5.5) | Checked the Groq account and found the planned Llama models were gone; built Genie (AI SDK + MCP client to our own `/mcp`), the model fallback chain, the code-enforced confirmation gate with 27 unit tests, and the chat UI. Ran multi-turn chats against the real app, which exposed problems that were then fixed: taste words in the search query, made-up previews and "order placed" claims (now scripted steps), parallel tool calls racing, `null` tool arguments, made-up order ids | Chose `gpt-oss-120b` with qwen / gpt-oss-20b fallbacks (Groq only), 10 messages/min per user, chat history in the browser only |
 | Phase 6 | Claude Code (Opus 5.5) | Wrote the order SSE stream, the live tracker card, and "your usual" (pure picker + 5 unit tests, re-check against the current profile); tested the stream with curl (status changes, cancel mid-stream, other user's order 404, no login 401) and the full usual → yes → delivered flow in the browser | Kept the 10× simulator speed, kept the demo accounts' test orders so "your usual" works in the demo, tracker inside the chat only (no orders page) |
+| Phase 7 | Claude Code (Opus 5.5) | Wrote the eval runner and an independent grader (with 12 unit tests), ran the 40 intents, analysed each failure against the dataset (separating real Genie bugs from intents the dataset can't satisfy), and fixed them: a code check that rejects invented prices / skipped lookups / tool names in text, closest alternatives on empty searches, looser search; plus grader fixes | Chose resume-on-quota runs, local eval now with a small live smoke test later, and to fix every failure |

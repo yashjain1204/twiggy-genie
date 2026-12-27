@@ -8,6 +8,7 @@ type SearchResult = {
   total_matches: number;
   restaurants: (RestaurantView & { eta_minutes: number; matching_dish_count: number; matching_dishes: DishView[] })[];
   cuisines_in_city?: string[];
+  closest_alternatives?: (DishView & { restaurant_name: string; cuisine: string })[];
 };
 
 type MenuResult = {
@@ -34,7 +35,10 @@ function restaurantLine(r: RestaurantView) {
 
 export function compactSearch(s: SearchResult): string {
   if (s.restaurants.length === 0) {
-    return `No open restaurant in ${s.city} has a dish matching these filters that is safe for the user. Cuisines in ${s.city}: ${s.cuisines_in_city?.join(", ")}. Try fewer filters.`;
+    const alternatives = s.closest_alternatives?.length
+      ? `\nClosest safe alternatives (offer these, never invent others):\n${s.closest_alternatives.map((d) => `${dishLine(d)} | ${d.restaurant_id} ${d.restaurant_name} (${d.cuisine})`).join("\n")}`
+      : "";
+    return `NO MATCH: no open restaurant in ${s.city} has a dish matching this request that is safe for the user. Tell the user plainly that it isn't available. Cuisines in ${s.city}: ${s.cuisines_in_city?.join(", ")}.${alternatives}`;
   }
   const blocks = s.restaurants.map(
     (r) => `${restaurantLine(r)}\n  ${r.matching_dish_count} matching dish(es), top ${r.matching_dishes.length}:\n${r.matching_dishes.map(dishLine).join("\n")}`,

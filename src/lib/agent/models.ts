@@ -1,6 +1,7 @@
 import { createGroq } from "@ai-sdk/groq";
-import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provider";
+import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import { APICallError, wrapLanguageModel } from "ai";
+import { replyProblem } from "./check";
 
 /** Main model first, then fallbacks. Each Groq model has its own free-tier quota. */
 export function modelChain(): string[] {
@@ -88,6 +89,7 @@ export function genieModel() {
 
   async function attempt<T>(call: (modelId: string) => PromiseLike<T>): Promise<T> {
     let lastError: unknown;
+    let lastFailed: StepFailed | undefined;
     for (let round = 0; round < 2; round++) {
       const isReady = (m: string) => (coolingUntil.get(m) ?? 0) <= Date.now();
       if (!chain.some(isReady)) {
@@ -100,6 +102,12 @@ export function genieModel() {
         try {
           return await call(modelId);
         } catch (err) {
+          if (err instanceof StepFailed) {
+            // The model broke mid-reply (e.g. a malformed tool call Groq rejected): try the next model.
+            console.warn(`[genie] ${modelId} failed mid-reply, trying the next model`);
+            lastFailed = err;
+            continue;
+          }
           if (!isQuotaError(err)) throw err;
           const wait = cooldownMs(err);
           coolingUntil.set(modelId, Date.now() + wait);
@@ -108,16 +116,83 @@ export function genieModel() {
         }
       }
     }
+    if (lastFailed) return lastFailed.step as T; // every model failed: pass the error on as-is
     throw new AllModelsBusyError(lastError);
+  }
+
+  /** Runs one step and reads the whole reply, so it can be checked before the user sees it. */
+  async function bufferedStep(modelId: string, params: LanguageModelV4CallOptions): Promise<BufferedStep> {
+    const result = await groq(modelId).doStream({ ...params, providerOptions: { ...params.providerOptions, groq: groqOptions(modelId) } });
+    const parts: LanguageModelV4StreamPart[] = [];
+    const reader = result.stream.getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) parts.push(r.value);
+    const step = { result, parts, modelId };
+    if (parts.some((p) => p.type === "error")) throw new StepFailed(step);
+    return step;
   }
 
   return wrapLanguageModel({
     model: groq(chain[0]),
     middleware: {
-      wrapStream: ({ params }) =>
-        attempt((id) => groq(id).doStream({ ...params, providerOptions: { ...params.providerOptions, groq: groqOptions(id) } })),
+      wrapStream: async ({ params }) => {
+        let prompt = params.prompt;
+        let step = await attempt((id) => bufferedStep(id, params));
+        for (let fix = 0; ; fix++) {
+          const problem = replyProblem(step.parts, params.prompt);
+          if (!problem) break;
+          console.warn(`[genie] ${step.modelId} reply rejected: ${problem.slice(0, 90)}`);
+          if (fix === MAX_FIXES) {
+            step = { ...step, parts: withText(step.parts, FALLBACK_REPLY) }; // never show an invented price
+            break;
+          }
+          // Show the model its rejected reply and the correction, then ask again.
+          prompt = [
+            ...params.prompt,
+            { role: "assistant", content: [{ type: "text", text: textOf(step.parts) }] },
+            { role: "system", content: `App check: ${problem}` },
+          ];
+          step = await attempt((id) => bufferedStep(id, { ...params, prompt }));
+        }
+        return { ...step.result, stream: replay(step.parts) };
+      },
       wrapGenerate: ({ params }) =>
         attempt((id) => groq(id).doGenerate({ ...params, providerOptions: { ...params.providerOptions, groq: groqOptions(id) } })),
+    },
+  });
+}
+
+const MAX_FIXES = 1;
+const FALLBACK_REPLY =
+  "Sorry, I couldn't find a good match for that in the menu. Could you tell me a bit more, like a dish, a cuisine or a price limit?";
+
+type BufferedStep = { result: Awaited<ReturnType<LanguageModelV4["doStream"]>>; parts: LanguageModelV4StreamPart[]; modelId: string };
+
+class StepFailed extends Error {
+  constructor(readonly step: BufferedStep) {
+    super("model reply contained an error");
+  }
+}
+
+const textOf = (parts: LanguageModelV4StreamPart[]) => parts.map((p) => (p.type === "text-delta" ? p.delta : "")).join("");
+
+/** The same reply with its text replaced (reasoning and text parts dropped). */
+function withText(parts: LanguageModelV4StreamPart[], text: string): LanguageModelV4StreamPart[] {
+  const kept = parts.filter((p) => !p.type.startsWith("text-") && !p.type.startsWith("reasoning-"));
+  const finish = kept.findIndex((p) => p.type === "finish");
+  const id = "genie-fallback";
+  const reply: LanguageModelV4StreamPart[] = [
+    { type: "text-start", id },
+    { type: "text-delta", id, delta: text },
+    { type: "text-end", id },
+  ];
+  return finish === -1 ? [...kept, ...reply] : [...kept.slice(0, finish), ...reply, ...kept.slice(finish)];
+}
+
+function replay(parts: LanguageModelV4StreamPart[]): ReadableStream<LanguageModelV4StreamPart> {
+  return new ReadableStream({
+    start(c) {
+      for (const p of parts) c.enqueue(p);
+      c.close();
     },
   });
 }

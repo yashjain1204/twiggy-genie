@@ -45,6 +45,10 @@ export const searchOutput = z.object({
   ),
   note: z.string(),
   cuisines_in_city: z.array(z.string()).optional(),
+  closest_alternatives: z
+    .array(dish.extend({ restaurant_name: z.string(), cuisine: z.string() }))
+    .optional()
+    .describe("Only when nothing matched: the closest safe dishes. Offer these instead of inventing others."),
 });
 
 export const menuOutput = z.object({

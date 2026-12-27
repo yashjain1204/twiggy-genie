@@ -59,8 +59,22 @@ export async function POST(req: Request) {
       messages,
       abortSignal: req.signal,
     });
+    // Token usage and the models that answered, attached to the reply (used by the eval report).
+    const models = new Set<string>();
     return createUIMessageStreamResponse({
-      stream: toUIMessageStream({ stream: result.stream, tools, originalMessages: messages, onError: friendlyError }),
+      stream: toUIMessageStream({
+        stream: result.stream,
+        tools,
+        originalMessages: messages,
+        onError: friendlyError,
+        messageMetadata: ({ part }) => {
+          if (part.type === "finish-step" && part.response.modelId) models.add(part.response.modelId);
+          if (part.type === "finish") {
+            const { inputTokens = 0, outputTokens = 0 } = part.totalUsage;
+            return { usage: { inputTokens, outputTokens }, models: [...models] };
+          }
+        },
+      }),
     });
   } catch (err) {
     return textError(503, friendlyError(err));

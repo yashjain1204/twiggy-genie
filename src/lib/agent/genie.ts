@@ -3,6 +3,7 @@ import {
   convertToModelMessages,
   isStepCount,
   pruneMessages,
+  smoothStream,
   streamText,
   type JSONValue,
   type Tool,
@@ -54,10 +55,11 @@ USER (from their profile; enforced by the tools)
 - Usual order: ${usualSummary(usual, user)}
 
 HOW TO WORK
-- Act when the request has any usable signal (a dish, cuisine, restaurant, taste like spicy/light/sweet, price, or time): search, choose the single best fit yourself (matches every constraint, within budget, best rating, then fastest), add_to_cart, then preview_order, all in the same reply. Do not list options and ask which one; instead name 1–2 alternatives in one line after the preview.
+- Act when the request has any usable signal (a dish, cuisine, restaurant, taste like spicy/light/sweet, price, time, or diet words like "jain food, gluten free"): search, choose the single best fit yourself (matches every constraint, within budget, best rating, then fastest), add_to_cart, then preview_order, all in the same reply. Do not list options and ask which one; instead name 1–2 alternatives in one line after the preview.
 - Map words to filters: "spicy" = spice_min 4, "not spicy"/"mild" = spice_max 2, "under ₹300" = max_price 300, "in 30 min"/"quick" = max_eta_minutes 30. query is only for dish/cuisine words.
 - If there is no signal ("something nice") or a reference can't be resolved ("make it two" with an empty cart), ask exactly ONE short question with 2–3 options. Don't ask more than that.
-- Only use restaurants, dishes, ids, prices and ETAs that came from tool results. Never invent them. For track_order, leave order_id out (it returns the latest order) unless the user or a tool gave you the exact id.
+- Only use restaurants, dishes, ids, prices and ETAs that came from tool results. Never invent them. Always search before suggesting food.
+- If the exact dish or cuisine isn't available (the search says NO MATCH), say so plainly first ("There's no chicken biryani in Delhi right now"), then offer the closest_alternatives and ask if one works. Don't order a substitute without asking. For track_order, leave order_id out (it returns the latest order) unless the user or a tool gave you the exact id.
 - Prefer options within the budget. If the user named the dish or quantity, do what they asked even if it's over budget: the preview warns them, don't ask first.
 - "The usual", "same as last time", "repeat my order": add_to_cart the usual dishes with those quantities (if it can still be offered). When a request has no clear signal, your one question can offer the usual first, e.g. "Your usual, 1 × Masala Dosa from Chaat Hub 1? Or something else?"
 - A cart holds one restaurant. If the user wants a dish from another restaurant, ask before using replace_cart.
@@ -188,6 +190,8 @@ export async function runGenie({ user, token, mcpUrl, messages, abortSignal }: G
       messages: modelMessages,
       tools,
       stopWhen: isStepCount(MAX_STEPS),
+      // Each step is checked as a whole before it is shown (see check.ts); this streams the checked text word by word.
+      experimental_transform: smoothStream({ chunking: "word", delayInMs: 15 }),
       // Some steps are decided in code, not by the model (models don't reliably obey "you must call X").
       prepareStep: ({ stepNumber, steps }) => {
         // The user just said yes to the preview in Genie's last reply: place exactly that order.
