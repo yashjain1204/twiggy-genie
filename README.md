@@ -47,7 +47,7 @@ Environment variables ([.env.example](.env.example)):
 | `AUTH_SECRET` | 32+ character secret that signs login and MCP tokens (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
 | `GROQ_API_KEY` | Groq API key (free tier) |
 | `GROQ_MODEL` / `GROQ_FALLBACK_MODELS` | Main model and the fallbacks tried when it hits its limit (defaults: `openai/gpt-oss-120b`, then `qwen/qwen3.8-27b,openai/gpt-oss-20b`) |
-| `GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_MODEL` | Optional: a free Google AI Studio key adds Gemini (default `gemini-2.5-flash`) as the last fallback |
+| `GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_MODEL` | Optional: a free Google AI Studio key adds Gemini (default `gemini-3.5-flash-lite`) as the last fallback |
 | `SIM_SPEED` | Order simulator speed-up (default 10: a 30-minute order is delivered in 3 minutes) |
 | `APP_URL` | Where `npm run eval` sends its requests (default `http://localhost:3000`) |
 

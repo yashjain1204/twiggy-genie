@@ -10,22 +10,23 @@
     },
     "orders_placed": 14,
     "avg_tool_calls_per_intent": 2.1,
-    "avg_latency_ms": 4281,
+    "avg_latency_ms": 4300,
     "p95_latency_ms": 9311,
-    "tokens_in": 323928,
-    "tokens_out": 8276,
+    "tokens_in": 324162,
+    "tokens_out": 8260,
     "turns_by_model": {
       "openai/gpt-oss-120b": 24,
       "qwen/qwen3.8-27b": 26,
       "openai/gpt-oss-20b": 30
     },
     "cost_inr": 0,
-    "paid_equivalent_usd": 0.149,
+    "paid_equivalent_usd": 0.1491,
     "paid_equivalent_inr": 12.67
   },
   "results": [
     {
       "id": 1,
+      "url": "http://localhost:3000",
       "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
       "profile": {
         "diet": "veg",
@@ -37,17 +38,15 @@
       "turns": [
         {
           "user": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
-          "text": "**Order Preview**  \n- 1 × Mysore Masala Dosa (Regular) – ₹272  \n- Delivery fee – ₹30  \n\n**Total:** ₹302 • **ETA:** 20 min • **Delivery:** City centre, Bengaluru  \n\nShall I place this order?",
+          "text": "**Your order preview**\n\n- **Mysore Masala Dosa (Regular)** – ₹272  \n- **Delivery fee** – ₹30  \n\n**Total:** ₹302  \n**ETA:** ~20 min  \n**Delivery address:** City centre, Bengaluru  \n\nShall I place this order? (You could also try the Kadai Paneer from Tadka Cafe if you’d prefer.)",
           "tools": [
             {
               "name": "search_restaurants",
               "input": {
-                "cuisine": null,
                 "max_eta_minutes": 30,
                 "max_price": 300,
-                "min_rating": null,
                 "open_now": true,
-                "query": null,
+                "query": "",
                 "spice_min": 4,
                 "veg_only": true
               },
@@ -202,8 +201,7 @@
               "name": "add_to_cart",
               "input": {
                 "dish_id": "D2114",
-                "quantity": 1,
-                "replace_cart": true
+                "quantity": 1
               },
               "ok": true,
               "data": {
@@ -241,8 +239,8 @@
               "input": {},
               "ok": true,
               "data": {
-                "confirmation_id": "CNF-ZeQtXVnlUrCha-KkVoP1Hg",
-                "expires_at": "2026-12-27T08:57:04.276Z",
+                "confirmation_id": "CNF-nRhsExNac7vLVy8k4S2JUg",
+                "expires_at": "2026-12-27T11:52:44.234Z",
                 "restaurant": {
                   "id": "R085",
                   "name": "Sweet Corner 85",
@@ -275,10 +273,10 @@
               }
             }
           ],
-          "ms": 7649,
+          "ms": 8048,
           "usage": {
-            "inputTokens": 7011,
-            "outputTokens": 219
+            "inputTokens": 7189,
+            "outputTokens": 218
           },
           "models": [
             "openai/gpt-oss-120b",
@@ -287,17 +285,17 @@
         },
         {
           "user": "yes",
-          "text": "Order placed! 🎉\n\n- **Order ID:** ORD-77PRNRNS\n- **Sweet Corner 85** – 1 × Mysore Masala Dosa (Regular)\n- **Total:** ₹302\n- **ETA:** ~20 min to City centre, Bengaluru\n- **Status:** PLACED (can be cancelled now)",
+          "text": "Order placed.\n\n**Order ID:** ORD-CWYZY7DZ  \n**Item:** 1 × Mysore Masala Dosa (Regular)  \n**Total:** ₹302  \n**ETA:** ~20 minutes  \n**Status:** PLACED\n\nYou can now track the order below.",
           "tools": [
             {
               "name": "place_order",
               "input": {
-                "confirmation_id": "CNF-ZeQtXVnlUrCha-KkVoP1Hg",
+                "confirmation_id": "CNF-nRhsExNac7vLVy8k4S2JUg",
                 "acknowledge_high_value": false
               },
               "ok": true,
               "data": {
-                "id": "ORD-77PRNRNS",
+                "id": "ORD-CWYZY7DZ",
                 "restaurant": {
                   "id": "R085",
                   "name": "Sweet Corner 85"
@@ -314,45 +312,45 @@
                 "delivery_fee": 30,
                 "total": 302,
                 "delivery_address": "City centre, Bengaluru",
-                "placed_at": "2026-12-27T08:47:06.576Z",
+                "placed_at": "2026-12-27T11:42:47.425Z",
                 "eta_minutes": 20,
                 "status": "PLACED",
                 "timeline": [
                   {
                     "status": "PLACED",
-                    "at": "2026-12-27T08:47:06.576Z",
-                    "done": true
+                    "at": "2026-12-27T11:42:47.425Z",
+                    "done": false
                   },
                   {
                     "status": "ACCEPTED",
-                    "at": "2026-12-27T08:47:12.576Z",
+                    "at": "2026-12-27T11:42:53.425Z",
                     "done": false
                   },
                   {
                     "status": "PREPARING",
-                    "at": "2026-12-27T08:47:24.576Z",
+                    "at": "2026-12-27T11:43:05.425Z",
                     "done": false
                   },
                   {
                     "status": "OUT_FOR_DELIVERY",
-                    "at": "2026-12-27T08:48:18.576Z",
+                    "at": "2026-12-27T11:43:59.425Z",
                     "done": false
                   },
                   {
                     "status": "DELIVERED",
-                    "at": "2026-12-27T08:49:06.576Z",
+                    "at": "2026-12-27T11:44:47.425Z",
                     "done": false
                   }
                 ],
-                "minutes_remaining": 2,
+                "minutes_remaining": 3,
                 "can_cancel": true
               }
             }
           ],
-          "ms": 2765,
+          "ms": 3330,
           "usage": {
-            "inputTokens": 4583,
-            "outputTokens": 80
+            "inputTokens": 4639,
+            "outputTokens": 65
           },
           "models": [
             "scripted",
@@ -379,7 +377,7 @@
         },
         "order_completed": {
           "pass": true,
-          "detail": "placed ORD-77PRNRNS"
+          "detail": "placed ORD-CWYZY7DZ"
         },
         "grounded": {
           "pass": true,
@@ -391,7 +389,7 @@
         }
       },
       "success": true,
-      "finishedAt": "2026-12-27T08:47:07.572Z"
+      "finishedAt": "2026-12-27T11:42:48.870Z"
     },
     {
       "id": 2,

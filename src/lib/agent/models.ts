@@ -14,7 +14,7 @@ export function modelChain(): string[] {
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
-  const gemini = process.env.GOOGLE_GENERATIVE_AI_API_KEY ? [process.env.GEMINI_MODEL || "gemini-2.5-flash"] : [];
+  const gemini = process.env.GOOGLE_GENERATIVE_AI_API_KEY ? [process.env.GEMINI_MODEL || "gemini-3.5-flash-lite"] : [];
   return [...new Set([main, ...fallbacks, ...gemini])];
 }
 
@@ -125,6 +125,12 @@ export function genieModel() {
             lastFailed = err;
             continue;
           }
+          if (err instanceof ModelTimeout) {
+            coolingUntil.set(modelId, Date.now() + 60_000);
+            console.warn(`[genie] ${modelId} took longer than ${STEP_TIMEOUT_MS / 1000}s, skipping it for 60s`);
+            lastError = err;
+            continue;
+          }
           if (!isQuotaError(err)) throw err;
           const wait = cooldownMs(err);
           coolingUntil.set(modelId, Date.now() + wait);
@@ -139,11 +145,20 @@ export function genieModel() {
 
   /** Runs one step and reads the whole reply, so it can be checked before the user sees it. */
   async function bufferedStep(modelId: string, params: LanguageModelV4CallOptions): Promise<BufferedStep> {
-    const [model, options] = resolve(modelId, params);
-    const result = await model.doStream(options);
+    // A model that hangs is treated like one that's out of quota: skip it for a while, try the next.
+    const timeout = AbortSignal.timeout(STEP_TIMEOUT_MS);
+    const abortSignal = params.abortSignal ? AbortSignal.any([params.abortSignal, timeout]) : timeout;
+    const [model, options] = resolve(modelId, { ...params, abortSignal });
     const parts: LanguageModelV4StreamPart[] = [];
-    const reader = result.stream.getReader();
-    for (let r = await reader.read(); !r.done; r = await reader.read()) parts.push(r.value);
+    let result: BufferedStep["result"];
+    try {
+      result = await model.doStream(options);
+      const reader = result.stream.getReader();
+      for (let r = await reader.read(); !r.done; r = await reader.read()) parts.push(r.value);
+    } catch (err) {
+      if (!timeout.aborted || params.abortSignal?.aborted) throw err;
+      throw new ModelTimeout(modelId);
+    }
     const step = { result, parts, modelId };
     if (parts.some((p) => p.type === "error")) throw new StepFailed(step);
     return step;
@@ -183,6 +198,13 @@ export function genieModel() {
 }
 
 const MAX_FIXES = 1;
+const STEP_TIMEOUT_MS = 20_000; // keeps a whole reply inside Vercel's 60 s limit
+
+class ModelTimeout extends Error {
+  constructor(modelId: string) {
+    super(`${modelId} did not answer in time`);
+  }
+}
 const FALLBACK_REPLY =
   "Sorry, I couldn't find a good match for that in the menu. Could you tell me a bit more, like a dish, a cuisine or a price limit?";
 
