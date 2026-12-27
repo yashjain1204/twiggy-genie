@@ -12,6 +12,7 @@ import {
 import type { User } from "@/db/schema";
 import { viewCart, type CartView } from "@/lib/commerce/cart";
 import { allergenName } from "@/lib/commerce/diet";
+import { usualOrder, type UsualOrder } from "@/lib/commerce/history";
 import { compactMenu, compactSearch } from "./compact";
 import { CART_TOOLS, confirmationGate, toolData } from "./confirm";
 import { genieModel, scriptedToolCall } from "./models";
@@ -27,7 +28,20 @@ function cartSummary(cart: CartView): string {
   return `${cart.restaurant?.name} (${cart.restaurant?.id}): ${items}. Total ₹${cart.total} incl. ₹${cart.delivery_fee} delivery, ETA ${cart.eta_minutes} min.`;
 }
 
-export function systemPrompt(user: User, cart: CartView, now = new Date()): string {
+function usualSummary(usual: UsualOrder | null, user: User): string {
+  if (!usual) return "none yet";
+  const r = usual.restaurant;
+  const date = usual.lastOrderedAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+  const notes = [
+    !r.isOpen && `${r.name} is closed now, so don't offer it`,
+    r.city !== user.city && `${r.name} is in ${r.city}, not the user's current city, so don't offer it`,
+    ...usual.unsafeDishes.map((d) => `never offer ${d.name}: ${d.reasons.join(", ")}`),
+  ].filter(Boolean);
+  const dishes = usual.safeDishes.map((d) => `${d.quantity} × ${d.name} (${d.dishId}, ₹${d.price})`).join(", ");
+  return `${dishes || "no dishes still safe"} from ${r.name} (${r.id}); ${usual.orderCount} order(s) there, last on ${date}${notes.length ? `. Note: ${notes.join("; ")}` : ""}`;
+}
+
+export function systemPrompt(user: User, cart: CartView, usual: UsualOrder | null = null, now = new Date()): string {
   const time = now.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" });
   const allergies = user.allergens.length ? user.allergens.map(allergenName).join(", ") : "none";
   return `You are Genie, Twiggy's food-ordering assistant in India. Now: ${time} IST.
@@ -37,6 +51,7 @@ USER (from their profile; enforced by the tools)
 - Diet: ${DIET_LABEL[user.diet] ?? user.diet}; allergies: ${allergies}; budget: ₹${user.budget} per order
 - Delivery address: ${user.address}. It can't be changed in chat: if asked, tell them to edit their profile.
 - Current cart: ${cartSummary(cart)}
+- Usual order: ${usualSummary(usual, user)}
 
 HOW TO WORK
 - Act when the request has any usable signal (a dish, cuisine, restaurant, taste like spicy/light/sweet, price, or time): search, choose the single best fit yourself (matches every constraint, within budget, best rating, then fastest), add_to_cart, then preview_order, all in the same reply. Do not list options and ask which one; instead name 1–2 alternatives in one line after the preview.
@@ -44,6 +59,7 @@ HOW TO WORK
 - If there is no signal ("something nice") or a reference can't be resolved ("make it two" with an empty cart), ask exactly ONE short question with 2–3 options. Don't ask more than that.
 - Only use restaurants, dishes, ids, prices and ETAs that came from tool results. Never invent them. For track_order, leave order_id out (it returns the latest order) unless the user or a tool gave you the exact id.
 - Prefer options within the budget. If the user named the dish or quantity, do what they asked even if it's over budget: the preview warns them, don't ask first.
+- "The usual", "same as last time", "repeat my order": add_to_cart the usual dishes with those quantities (if it can still be offered). When a request has no clear signal, your one question can offer the usual first, e.g. "Your usual, 1 × Masala Dosa from Chaat Hub 1? Or something else?"
 - A cart holds one restaurant. If the user wants a dish from another restaurant, ask before using replace_cart.
 - Edits: "make it two" → update_cart_item quantity 2. "Swap X for something less spicy" → get_menu with spice_max, update_cart_item X to 0, add_to_cart the new dish. After any change, preview again.
 
@@ -51,7 +67,7 @@ ORDERING (strict)
 1. Call preview_order and show: items with quantities, total (incl. ₹30 delivery), ETA, delivery address. End with "Shall I place this order?"
 2. Stop and wait. Call place_order only after the user replies yes in a new message. Never call place_order in the same reply as the preview.
 3. If place_order says HIGH_VALUE_CONFIRMATION_REQUIRED, ask the user to confirm the exact amount, then wait again.
-4. Never say an order is placed unless place_order returned an order id in this reply. If it was refused, say so and what's needed.
+4. Never say an order is placed unless place_order returned an order id in this reply (the chat then shows a live tracker, so don't guess delivery status). If it was refused, say so and what's needed.
 5. Never write an order summary or "preview" yourself. To propose an order, call add_to_cart; the real preview follows automatically. If the user only asked a question (e.g. "which places are open?"), just answer it.
 
 SAFETY
@@ -168,7 +184,7 @@ export async function runGenie({ user, token, mcpUrl, messages, abortSignal }: G
     const llm = genieModel();
     const result = streamText({
       model: llm,
-      instructions: systemPrompt(user, await viewCart(user)),
+      instructions: systemPrompt(user, await viewCart(user), await usualOrder(user)),
       messages: modelMessages,
       tools,
       stopWhen: isStepCount(MAX_STEPS),

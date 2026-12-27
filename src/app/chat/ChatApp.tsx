@@ -4,18 +4,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
 import { getToolOrDynamicToolName, isToolUIPart, type UIMessage } from "ai";
-import { CartPanel, Markdown, OrderCard, PreviewCard, ToolChip, toolResult, type Cart, type Order, type Preview, type ToolPart } from "./parts";
+import { CartPanel, Markdown, OrderTracker, PreviewCard, ToolChip, toolResult, type Cart, type Order, type Preview, type ToolPart } from "./parts";
 
 type Profile = { name: string; city: string; diet: string; allergens: string[]; budget: number };
 
 const DIET_LABEL: Record<string, string> = { veg: "Veg", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-veg" };
 // Tools whose result can change the cart panel.
 const CART_EFFECT = new Set(["add_to_cart", "update_cart_item", "clear_cart", "place_order", "cancel_order"]);
+const ORDER_TOOLS = new Set(["place_order", "track_order", "cancel_order"]);
 
 const SUGGESTIONS = [
   "Something spicy under ₹300, quick please",
   "A dessert that arrives in 30 minutes",
   "Something light and healthy for dinner",
+  "My usual, please",
   "Where is my last order?",
 ];
 
@@ -63,6 +65,19 @@ export function ChatApp({ profile }: { profile: Profile }) {
 
   const lastAssistant = messages.findLast((m) => m.role === "assistant");
 
+  // Only the newest card for each order follows it live (one stream per order).
+  const liveTracker = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of messages) {
+      for (const p of toolParts(m)) {
+        if (!ORDER_TOOLS.has(getToolOrDynamicToolName(p))) continue;
+        const id = (toolResult(p)?.data as Order | undefined)?.id;
+        if (id) map.set(id, m.id);
+      }
+    }
+    return map;
+  }, [messages]);
+
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
       <section className="card flex h-[75dvh] flex-col p-0 lg:h-[calc(100dvh-9rem)]">
@@ -94,7 +109,7 @@ export function ChatApp({ profile }: { profile: Profile }) {
             const isLatest = m.id === lastAssistant?.id;
             const preview = lastResult(m, "preview_order")?.data as Preview | undefined;
             const placed = lastResult(m, "place_order");
-            const order = placed?.data as Order | undefined;
+            const order = (placed?.data ?? lastResult(m, "track_order")?.data ?? lastResult(m, "cancel_order")?.data) as Order | undefined;
             const needsAmountOk = placed?.error?.code === "HIGH_VALUE_CONFIRMATION_REQUIRED";
             return (
               <div key={m.id} className="max-w-[92%] space-y-2">
@@ -106,7 +121,7 @@ export function ChatApp({ profile }: { profile: Profile }) {
                   </div>
                 )}
                 {m.parts.map((p, i) => (p.type === "text" && p.text.trim() ? <Markdown key={i} text={p.text} /> : null))}
-                {preview && !order && (
+                {preview && !placed?.data && (
                   <PreviewCard
                     preview={preview}
                     active={isLatest && !busy}
@@ -122,7 +137,7 @@ export function ChatApp({ profile }: { profile: Profile }) {
                     Yes, I confirm the amount
                   </button>
                 )}
-                {order && <OrderCard order={order} />}
+                {order && <OrderTracker key={`${m.id}-${order.id}`} initial={order} live={liveTracker.get(order.id) === m.id} />}
               </div>
             );
           })}

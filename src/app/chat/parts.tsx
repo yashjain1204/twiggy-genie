@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { getToolOrDynamicToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
 
@@ -26,9 +26,12 @@ export type Order = {
   items: { name: string; quantity: number; price: number }[];
   total: number;
   delivery_address: string;
+  placed_at: string;
   eta_minutes: number;
   status: string;
+  timeline: { status: string; at: string; done: boolean }[];
   minutes_remaining: number;
+  can_cancel: boolean;
 };
 
 export type ToolPart = ToolUIPart | DynamicToolUIPart;
@@ -176,14 +179,71 @@ export function PreviewCard({ preview, active, onYes, onEdit }: { preview: Previ
   );
 }
 
-export function OrderCard({ order }: { order: Order }) {
+const STAGE_LABEL: Record<string, string> = {
+  PLACED: "Placed",
+  ACCEPTED: "Accepted",
+  PREPARING: "Preparing",
+  OUT_FOR_DELIVERY: "On the way",
+  DELIVERED: "Delivered",
+};
+
+/**
+ * Order status with a progress bar. When `live`, it follows the order over
+ * Server-Sent Events until it is delivered or cancelled.
+ */
+export function OrderTracker({ initial, live }: { initial: Order; live: boolean }) {
+  const [order, setOrder] = useState(initial);
+  const [now, setNow] = useState(() => Date.now());
+  const final = order.status === "DELIVERED" || order.status === "CANCELLED";
+
+  useEffect(() => {
+    if (!live) return;
+    const source = new EventSource(`/api/orders/${initial.id}/stream`);
+    source.addEventListener("order", (e) => setOrder(JSON.parse((e as MessageEvent).data)));
+    source.addEventListener("done", () => source.close());
+    return () => source.close();
+  }, [live, initial.id]);
+
+  // Smooth progress between server updates; the stage times come from the order's timeline.
+  useEffect(() => {
+    if (!live || final) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [live, final]);
+
+  const start = new Date(order.placed_at).getTime();
+  const end = new Date(order.timeline.at(-1)?.at ?? order.placed_at).getTime();
+  const pct = order.status === "DELIVERED" ? 100 : Math.max(2, Math.min(99, ((now - start) / Math.max(1, end - start)) * 100));
+  const cancelled = order.status === "CANCELLED";
+  const reached = order.timeline.findLastIndex((s) => s.status === order.status);
+
   return (
-    <div className="rounded-xl border border-green-300 bg-green-50 p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-green-700">Order placed · {order.id}</p>
+    <div className={`rounded-xl border p-4 ${cancelled ? "border-red-200 bg-red-50" : "border-green-300 bg-green-50"}`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className={`text-xs font-semibold uppercase tracking-wide ${cancelled ? "text-red-700" : "text-green-700"}`}>
+          {cancelled ? "Cancelled" : STAGE_LABEL[order.status]} · {order.id}
+        </p>
+        {live && !final && <span className="text-[10px] font-semibold text-green-700">● LIVE</span>}
+      </div>
       <p className="mt-1 text-sm">
-        {order.restaurant.name} · ₹{order.total} · ETA ~{order.eta_minutes} min
+        {order.restaurant.name} · ₹{order.total}
+        {!final && ` · arriving in ~${order.minutes_remaining} min`}
       </p>
-      <p className="text-xs text-stone-600">Status: {order.status.replaceAll("_", " ").toLowerCase()}</p>
+      {!cancelled && (
+        <>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-white">
+            <div className="h-full rounded-full bg-green-600 transition-[width] duration-1000" style={{ width: `${pct}%` }} />
+          </div>
+          <ol className="mt-2 grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs">
+            {order.timeline.map((s, i) => (
+              <li key={s.status} className={i <= reached ? "font-semibold text-green-800" : "text-stone-400"}>
+                {STAGE_LABEL[s.status]}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {!final && <p className="mt-2 text-[11px] text-stone-500">Demo: orders move 10× faster than real time.</p>}
     </div>
   );
 }
