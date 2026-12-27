@@ -16,6 +16,7 @@ import { allergenName } from "@/lib/commerce/diet";
 import { usualOrder, type UsualOrder } from "@/lib/commerce/history";
 import { cityWeather, contextHint, mealSlot, wantsSuggestion } from "@/lib/suggestions";
 import { compactMenu, compactSearch } from "./compact";
+import { userHasSignal } from "./check";
 import { CART_TOOLS, confirmationGate, toolData } from "./confirm";
 import { genieModel, scriptedToolCall } from "./models";
 
@@ -112,6 +113,12 @@ export function guardTools(mcpTools: ToolSet, history: UIMessage[]): ToolSet {
     } as Tool;
   }
 
+  // A request with no food signal at all ("something nice") gets one question, not an order:
+  // models didn't always follow that rule, so adding to the cart is refused for such a message.
+  const last = history.at(-1);
+  const said = last?.role === "user" ? last.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ") : "";
+  const vague = !!said && !userHasSignal(said);
+
   for (const name of CART_TOOLS) {
     const t = tools[name];
     if (!t?.execute) continue;
@@ -119,6 +126,12 @@ export function guardTools(mcpTools: ToolSet, history: UIMessage[]): ToolSet {
     tools[name] = {
       ...t,
       execute: async (input, options) => {
+        if (vague && name === "add_to_cart") {
+          return toolError(
+            "ASK_FIRST",
+            "The request has no dish, cuisine, taste, price or time in it. Don't add anything: ask ONE short question with 2–3 real options from your search.",
+          );
+        }
         const result = await execute(input, options);
         if (!(result as { isError?: boolean })?.isError) cartChangedThisTurn = true;
         return result;

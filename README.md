@@ -56,9 +56,9 @@ To deploy: import the repo in Vercel and set the same variables (`APP_URL` isn't
 ## Tests
 
 ```bash
-npm test           # 98 unit tests: diet/allergen rules, hours, ETA, simulator, cart fingerprint,
-                   # confirmation gate (incl. Hindi), reply check, "your usual", eval grader, voice text,
-                   # meal time and weather suggestions
+npm test           # 101 unit tests: diet/allergen rules, hours, ETA, simulator, cart fingerprint,
+                   # confirmation gate (incl. Hindi), reply check, ask-vs-act guard, "your usual",
+                   # eval grader, voice text, meal time and weather suggestions
 npm run test:int   # 26 integration tests against the database in .env: search, cart guardrails,
                    # confirmation flow (expired / reused / other user's / concurrent), isolation (cleans up after itself)
 ```
