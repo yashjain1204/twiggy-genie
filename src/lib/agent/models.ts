@@ -178,11 +178,12 @@ export function genieModel() {
             step = { ...step, parts: withText(step.parts, FALLBACK_REPLY) }; // never show an invented price
             break;
           }
-          // Show the model its rejected reply and the correction, then ask again.
+          // Show the model its rejected reply and the correction, then ask again. The correction is a
+          // labelled user-role note: Gemini only accepts system messages at the start of a conversation.
           prompt = [
             ...params.prompt,
-            { role: "assistant", content: [{ type: "text", text: textOf(step.parts) }] },
-            { role: "system", content: `App check: ${problem}` },
+            { role: "assistant", content: [{ type: "text", text: textOf(step.parts) || "(no reply)" }] },
+            { role: "user", content: [{ type: "text", text: `[Automatic check from the Twiggy app, not the user] ${problem}` }] },
           ];
           step = await attempt((id) => bufferedStep(id, { ...params, prompt }));
         }

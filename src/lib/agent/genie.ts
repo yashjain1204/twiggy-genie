@@ -95,6 +95,22 @@ export function guardTools(mcpTools: ToolSet, history: UIMessage[]): ToolSet {
   let cartChangedThisTurn = false;
   const tools: ToolSet = { ...mcpTools };
 
+  // Run tool calls one at a time, in the order the model made them. Models sometimes send
+  // add_to_cart and preview_order together; run in parallel, the preview saw an empty cart.
+  let queue: Promise<unknown> = Promise.resolve();
+  for (const [name, t] of Object.entries(tools)) {
+    if (!t.execute) continue;
+    const execute = t.execute;
+    tools[name] = {
+      ...t,
+      execute: (input, options) => {
+        const run = queue.then(() => execute(input, options));
+        queue = run.catch(() => {});
+        return run;
+      },
+    } as Tool;
+  }
+
   for (const name of CART_TOOLS) {
     const t = tools[name];
     if (!t?.execute) continue;
