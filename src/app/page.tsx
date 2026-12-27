@@ -21,7 +21,7 @@ export default async function Home() {
         </p>
         <div className="flex justify-center gap-3">
           {user ? (
-            <Link href="/profile" className="btn-primary">Go to your profile</Link>
+            <Link href="/chat" className="btn-primary">Chat with Genie</Link>
           ) : (
             <>
               <Link href="/signup" className="btn-primary">Sign up</Link>

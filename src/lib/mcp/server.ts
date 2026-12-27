@@ -49,6 +49,12 @@ async function run<T extends Record<string, unknown>>(fn: () => Promise<T>) {
 
 const quantity = z.number().int().min(1).max(MAX_QTY_PER_DISH);
 
+// Optional inputs are .nullish(): some models send null for a filter they don't want
+// instead of leaving it out. null is treated as "not given".
+function withoutNulls<T extends Record<string, unknown>>(o: T) {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)) as { [K in keyof T]?: NonNullable<T[K]> };
+}
+
 export function registerTools(server: McpServer) {
   server.registerTool(
     "search_restaurants",
@@ -57,20 +63,23 @@ export function registerTools(server: McpServer) {
       description:
         "Find open restaurants in the user's city that have dishes matching the filters. Only dishes safe for the user's diet and allergies are returned. Use query for dish or cuisine words (e.g. 'paneer biryani'). eta_minutes = prep time + travel time.",
       inputSchema: z.object({
-        query: z.string().optional().describe("Dish, cuisine or restaurant words, e.g. 'paneer', 'dosa', 'biryani'"),
-        cuisine: z.string().optional().describe("Exact cuisine, e.g. 'South Indian', 'Chinese', 'Biryani', 'Desserts'"),
-        veg_only: z.boolean().optional(),
-        max_price: z.number().optional().describe("Maximum price of a single dish, in rupees"),
-        min_rating: z.number().min(0).max(5).optional(),
-        max_eta_minutes: z.number().optional().describe("Maximum delivery time in minutes"),
-        spice_min: z.number().int().min(1).max(5).optional().describe("1 mild .. 5 very spicy. 'Spicy' is usually 4+"),
-        spice_max: z.number().int().min(1).max(5).optional().describe("Use for 'less spicy' or 'mild' requests"),
-        open_now: z.boolean().optional().describe("Default true: hide closed restaurants"),
+        query: z
+          .string()
+          .nullish()
+          .describe("Dish, cuisine or restaurant words only, e.g. 'paneer', 'dosa', 'biryani'. Put taste, price and time in the other filters, not here."),
+        cuisine: z.string().nullish().describe("Exact cuisine, e.g. 'South Indian', 'Chinese', 'Biryani', 'Desserts'"),
+        veg_only: z.boolean().nullish(),
+        max_price: z.number().nullish().describe("Maximum price of a single dish, in rupees"),
+        min_rating: z.number().min(0).max(5).nullish(),
+        max_eta_minutes: z.number().nullish().describe("Maximum delivery time in minutes"),
+        spice_min: z.number().int().min(1).max(5).nullish().describe("1 mild .. 5 very spicy. 'Spicy' is usually 4+"),
+        spice_max: z.number().int().min(1).max(5).nullish().describe("Use for 'less spicy' or 'mild' requests"),
+        open_now: z.boolean().nullish().describe("Default true: hide closed restaurants"),
       }),
       outputSchema: searchOutput,
       annotations: { readOnlyHint: true },
     },
-    async (args, ctx) => run(() => searchRestaurants(userFrom(ctx), args)),
+    async (args, ctx) => run(() => searchRestaurants(userFrom(ctx), withoutNulls(args))),
   );
 
   server.registerTool(
@@ -81,15 +90,15 @@ export function registerTools(server: McpServer) {
         "A restaurant's dishes that are safe for the user (dishes breaking their diet or containing their allergens are hidden and counted in hidden_reasons). Optional filters narrow the list.",
       inputSchema: z.object({
         restaurant_id: z.string().describe("e.g. R001"),
-        max_price: z.number().optional(),
-        spice_min: z.number().int().min(1).max(5).optional(),
-        spice_max: z.number().int().min(1).max(5).optional(),
-        veg_only: z.boolean().optional(),
+        max_price: z.number().nullish(),
+        spice_min: z.number().int().min(1).max(5).nullish(),
+        spice_max: z.number().int().min(1).max(5).nullish(),
+        veg_only: z.boolean().nullish(),
       }),
       outputSchema: menuOutput,
       annotations: { readOnlyHint: true },
     },
-    async ({ restaurant_id, ...filters }, ctx) => run(() => getMenu(userFrom(ctx), restaurant_id, filters)),
+    async ({ restaurant_id, ...filters }, ctx) => run(() => getMenu(userFrom(ctx), restaurant_id, withoutNulls(filters))),
   );
 
   server.registerTool(
@@ -100,12 +109,12 @@ export function registerTools(server: McpServer) {
         "Add a dish to the cart (adds to any quantity already there). Refused if the dish contains the user's allergen, breaks their diet, or the restaurant is closed. A cart holds one restaurant: set replace_cart=true only after the user agrees to drop the current cart.",
       inputSchema: z.object({
         dish_id: z.string().describe("e.g. D0001"),
-        quantity: quantity.default(1),
-        replace_cart: z.boolean().optional().describe("Empty the cart first if it holds another restaurant's dishes"),
+        quantity: quantity.nullish().describe("Default 1"),
+        replace_cart: z.boolean().nullish().describe("Empty the cart first if it holds another restaurant's dishes"),
       }),
       outputSchema: cartOutput,
     },
-    async ({ dish_id, quantity, replace_cart }, ctx) => run(() => addToCart(userFrom(ctx), dish_id, quantity, replace_cart ?? false)),
+    async ({ dish_id, quantity, replace_cart }, ctx) => run(() => addToCart(userFrom(ctx), dish_id, quantity ?? 1, replace_cart ?? false)),
   );
 
   server.registerTool(
@@ -166,7 +175,7 @@ export function registerTools(server: McpServer) {
         "Places the order. Requires the confirmation_id from preview_order, used once, within 10 minutes, for the unchanged cart. Only call after the user explicitly said yes to the preview. If the total is above ₹2,000, the user must also confirm the amount and you must pass acknowledge_high_value=true.",
       inputSchema: z.object({
         confirmation_id: z.string().describe("From preview_order"),
-        acknowledge_high_value: z.boolean().optional().describe("True only if the user explicitly confirmed a total above ₹2,000"),
+        acknowledge_high_value: z.boolean().nullish().describe("True only if the user explicitly confirmed a total above ₹2,000"),
       }),
       outputSchema: orderOutput,
       annotations: { destructiveHint: true },
@@ -180,11 +189,11 @@ export function registerTools(server: McpServer) {
     {
       title: "Track order",
       description: "Status and timeline of an order (PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED). Without order_id, the latest order.",
-      inputSchema: z.object({ order_id: z.string().optional() }),
+      inputSchema: z.object({ order_id: z.string().nullish() }),
       outputSchema: orderOutput,
       annotations: { readOnlyHint: true },
     },
-    async ({ order_id }, ctx) => run(() => trackOrder(userFrom(ctx), order_id)),
+    async ({ order_id }, ctx) => run(() => trackOrder(userFrom(ctx), order_id || undefined)),
   );
 
   server.registerTool(

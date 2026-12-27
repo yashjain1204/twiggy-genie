@@ -22,7 +22,7 @@ export default function LoginPage() {
     });
     setBusy(false);
     if (!res.ok) return setError((await res.json()).error ?? "Login failed");
-    router.push("/profile");
+    router.push("/chat");
     router.refresh();
   }
 

@@ -29,6 +29,11 @@ export async function getUserFromRequest(req: Request): Promise<User | null> {
   return userFromToken((await cookies()).get(SESSION_COOKIE)?.value);
 }
 
+/** The raw token behind the request (bearer header or session cookie), e.g. to call /mcp as this user. */
+export async function requestToken(req: Request): Promise<string | null> {
+  return bearerToken(req) ?? (await cookies()).get(SESSION_COOKIE)?.value ?? null;
+}
+
 /** Server components: reads the session cookie. */
 export async function getCurrentUser(): Promise<User | null> {
   return userFromToken((await cookies()).get(SESSION_COOKIE)?.value);

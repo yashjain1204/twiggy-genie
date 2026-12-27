@@ -17,8 +17,13 @@ export type SearchFilters = {
   open_now?: boolean;
 };
 
-// Filler words that would otherwise make every search fail to match.
-const STOP_WORDS = new Set(["a", "an", "the", "and", "or", "with", "some", "something", "food", "dish", "dishes", "me", "i", "want", "order", "get", "please"]);
+// Filler words, and taste/speed/price words that belong in the filters (spice_min, max_eta_minutes, max_price),
+// that would otherwise make every search fail: no dish is named "spicy" or "quick".
+const STOP_WORDS = new Set([
+  "a", "an", "the", "and", "or", "with", "some", "something", "food", "dish", "dishes", "me", "i", "want", "order", "get", "please",
+  "spicy", "hot", "mild", "less", "very", "extra", "quick", "fast", "cheap", "budget", "under", "below", "tasty", "nice", "good", "best",
+  "light", "healthy", "veg", "vegetarian", "jain", "rs", "rupees", "minutes", "mins", "min",
+]);
 
 function queryWords(query?: string): string[] {
   return (query ?? "")
@@ -45,6 +50,7 @@ export async function searchRestaurants(user: User, f: SearchFilters = {}) {
   for (const d of dishes) byRestaurant.set(d.restaurantId, [...(byRestaurant.get(d.restaurantId) ?? []), d]);
 
   const words = queryWords(f.query);
+  const vegOnly = f.veg_only || /\b(veg|vegetarian)\b/i.test(f.query ?? "");
   const openOnly = f.open_now ?? true;
 
   const results = [];
@@ -57,7 +63,7 @@ export async function searchRestaurants(user: User, f: SearchFilters = {}) {
     const safe = (byRestaurant.get(r.id) ?? []).filter((d) => checkDish(d, user).allowed);
     const matching = safe
       .filter((d) => {
-        if (f.veg_only && d.vegType !== "veg") return false;
+        if (vegOnly && d.vegType !== "veg") return false;
         if (f.max_price != null && d.price > f.max_price) return false;
         if (f.spice_min != null && d.spiceLevel < f.spice_min) return false;
         if (f.spice_max != null && d.spiceLevel > f.spice_max) return false;

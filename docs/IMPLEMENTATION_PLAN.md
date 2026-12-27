@@ -53,7 +53,7 @@ docs/      brief, plans, AI usage log
 - First commit: scaffold + dataset + docs. Push.
 - **You:** create a Neon project, a Groq key, then copy `.env.example` → `.env` and paste the values yourself (never in chat). I generate `AUTH_SECRET` locally into `.env`.
 
-**Env vars:** `DATABASE_URL`, `AUTH_SECRET`, `GROQ_API_KEY`, `GROQ_MODEL` (default `llama-3.3-70b-versatile`), `SIM_SPEED` (default 10), `APP_URL`.
+**Env vars:** `DATABASE_URL`, `AUTH_SECRET`, `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-120b`), `GROQ_FALLBACK_MODELS` (default `qwen/qwen3.8-27b,openai/gpt-oss-20b`; the Llama models were removed from the Groq free tier, found in Phase 5), `SIM_SPEED` (default 10), `APP_URL`.
 
 **Verify:** repo visible on GitHub; `git log -p | grep -iE "gsk_|postgresql://[^u]"` returns nothing.
 
@@ -283,7 +283,7 @@ task success %, constraint violations (by type), avg tool calls, avg & p95 laten
 
 | Risk | Mitigation |
 |---|---|
-| Groq free-tier rate limits | eval delay flag, retry with backoff, fallback model `llama-3.1-8b-instant` |
+| Groq free-tier rate limits (100 requests/day and 8k tokens/min per model) | eval delay flag, fallback chain across 3 models (each has its own quota), short wait on per-minute limits, compact tool results for the model |
 | LLM sends malformed tool args | zod validation returns a clear error the model can fix |
 | Vercel 60 s function limit | 8-step cap, SSE reconnect |
 | Neon cold start (~1 s) | acceptable; noted in latency numbers |

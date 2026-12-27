@@ -13,6 +13,9 @@ export async function Header() {
         <nav className="flex items-center gap-3 text-sm">
           {user ? (
             <>
+              <Link href="/chat" className="font-semibold text-stone-700 hover:text-brand-600">
+                Chat
+              </Link>
               <Link href="/profile" className="text-stone-700 hover:text-brand-600">
                 {user.name || "Profile"}
               </Link>

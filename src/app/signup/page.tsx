@@ -24,7 +24,7 @@ export default function SignupPage() {
     });
     setBusy(false);
     if (!res.ok) return setError((await res.json()).error ?? "Sign up failed");
-    router.push("/profile");
+    router.push("/chat");
     router.refresh();
   }
 
