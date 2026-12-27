@@ -2,8 +2,8 @@
 
 AI food ordering for Twiggy: a commerce API, a remote MCP server (`/mcp`) and Genie, a web chat agent that uses the same MCP tools.
 
-- **Live app:** LIVE_URL
-- **MCP endpoint:** `LIVE_URL/mcp` (Streamable HTTP, `Authorization: Bearer <token>`)
+- **Live app:** https://twiggy-genie-brown-nu.vercel.app
+- **MCP endpoint:** `https://twiggy-genie-brown-nu.vercel.app/mcp` (Streamable HTTP, `Authorization: Bearer <token>`)
 - **Architecture, data model and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 **Stack (all free tiers):** Next.js 15 (App Router, TypeScript, Tailwind) on Vercel · Neon Postgres + Drizzle ORM · MCP server with `mcp-handler` / official MCP TypeScript SDK · Vercel AI SDK + Groq (`gpt-oss-120b`, falling back to `qwen3.8-27b` and `gpt-oss-20b`) · Vitest.
