@@ -1,17 +1,24 @@
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import { APICallError, wrapLanguageModel } from "ai";
 import { replyProblem } from "./check";
 
-/** Main model first, then fallbacks. Each Groq model has its own free-tier quota. */
+/**
+ * Main model first, then fallbacks. Each Groq model has its own free-tier quota;
+ * Google Gemini (also free) is the last resort when its API key is set.
+ */
 export function modelChain(): string[] {
   const main = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
   const fallbacks = (process.env.GROQ_FALLBACK_MODELS ?? "qwen/qwen3.8-27b,openai/gpt-oss-20b")
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
-  return [...new Set([main, ...fallbacks])];
+  const gemini = process.env.GOOGLE_GENERATIVE_AI_API_KEY ? [process.env.GEMINI_MODEL || "gemini-2.5-flash"] : [];
+  return [...new Set([main, ...fallbacks, ...gemini])];
 }
+
+const isGemini = (modelId: string) => modelId.startsWith("gemini");
 
 /** 429 = quota reached, 413 = request bigger than the per-minute token limit, 503 = model overloaded. */
 export function isQuotaError(err: unknown): boolean {
@@ -84,8 +91,18 @@ function groqOptions(modelId: string) {
  * when a model is out of quota. Applies to every step of a tool loop.
  */
 export function genieModel() {
-  const groq = createGroq({ apiKey: process.env.GROQ_API_KEY });
+  const groqProvider = createGroq({ apiKey: process.env.GROQ_API_KEY });
+  const google = createGoogleGenerativeAI({ apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY });
   const chain = modelChain();
+
+  /** The provider model for an id, with its options (short thinking to save tokens and time). */
+  function resolve(modelId: string, params: LanguageModelV4CallOptions): [LanguageModelV4, LanguageModelV4CallOptions] {
+    if (isGemini(modelId)) {
+      const thinkingConfig = modelId.includes("2.5") ? { thinkingBudget: 0 } : { thinkingLevel: "low" as const };
+      return [google(modelId), { ...params, providerOptions: { ...params.providerOptions, google: { thinkingConfig } } }];
+    }
+    return [groqProvider(modelId), { ...params, providerOptions: { ...params.providerOptions, groq: groqOptions(modelId) } }];
+  }
 
   async function attempt<T>(call: (modelId: string) => PromiseLike<T>): Promise<T> {
     let lastError: unknown;
@@ -122,7 +139,8 @@ export function genieModel() {
 
   /** Runs one step and reads the whole reply, so it can be checked before the user sees it. */
   async function bufferedStep(modelId: string, params: LanguageModelV4CallOptions): Promise<BufferedStep> {
-    const result = await groq(modelId).doStream({ ...params, providerOptions: { ...params.providerOptions, groq: groqOptions(modelId) } });
+    const [model, options] = resolve(modelId, params);
+    const result = await model.doStream(options);
     const parts: LanguageModelV4StreamPart[] = [];
     const reader = result.stream.getReader();
     for (let r = await reader.read(); !r.done; r = await reader.read()) parts.push(r.value);
@@ -132,7 +150,7 @@ export function genieModel() {
   }
 
   return wrapLanguageModel({
-    model: groq(chain[0]),
+    model: groqProvider(chain[0]),
     middleware: {
       wrapStream: async ({ params }) => {
         let prompt = params.prompt;
@@ -156,7 +174,10 @@ export function genieModel() {
         return { ...step.result, stream: replay(step.parts) };
       },
       wrapGenerate: ({ params }) =>
-        attempt((id) => groq(id).doGenerate({ ...params, providerOptions: { ...params.providerOptions, groq: groqOptions(id) } })),
+        attempt((id) => {
+          const [model, options] = resolve(id, params);
+          return model.doGenerate(options);
+        }),
     },
   });
 }

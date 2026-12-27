@@ -12,11 +12,15 @@ const AFFIRM =
 const VETO =
   /\b(no|not|nope|nah|dont|don't|do not|wait|but|change|instead|remove|add|make|swap|replace|cancel|without|extra|another|more|less|nahi|nahin|na|mat|ruko|hold|stop|later|first|why|what|how)\b/;
 
-/** "yes", "haan, order kar do", "Yes, place the order" -> true. "yes but make it two" -> false. */
+// Hindi in Devanagari (what voice input in Hindi produces). \b doesn't work for Devanagari, so plain matches.
+const AFFIRM_HI = /(हाँ|हां|हा|जी|ठीक है|ठीक|कर दो|करदो|ओके|चलो|बिल्कुल)/;
+const VETO_HI = /(नहीं|नही|मत|रुको|लेकिन|पर |बदल|हटा|और|कैंसल)/;
+
+/** "yes", "haan, order kar do", "हाँ, ऑर्डर कर दो" -> true. "yes but make it two", "नहीं" -> false. */
 export function isAffirmation(text: string): boolean {
-  const t = text.toLowerCase().replace(/[!.,:;👍🙏✅]+/gu, " ").replace(/\s+/g, " ").trim();
+  const t = text.toLowerCase().replace(/[!.,:;।👍🙏✅]+/gu, " ").replace(/\s+/g, " ").trim();
   if (!t || t.includes("?") || t.split(" ").length > 10) return false;
-  return AFFIRM.test(t) && !VETO.test(t);
+  return (AFFIRM.test(t) || AFFIRM_HI.test(t)) && !VETO.test(t) && !VETO_HI.test(t);
 }
 
 export function messageText(m: UIMessage): string {

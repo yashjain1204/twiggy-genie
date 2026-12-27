@@ -23,7 +23,7 @@ const say = (text: string) => ({ type: "text" as const, text });
 const preview = (total = 500, id = "CNF-abc") => tool("preview_order", { confirmation_id: id, total, requires_high_value_ack: total > 2000 });
 
 describe("isAffirmation", () => {
-  it.each(["yes", "Yes, place the order", "ok", "go ahead", "haan", "haan, order kar do", "confirm", "yep 👍", "theek hai"])(
+  it.each(["yes", "Yes, place the order", "ok", "go ahead", "haan", "haan, order kar do", "confirm", "yep 👍", "theek hai", "हाँ", "हाँ, ऑर्डर कर दो", "ठीक है"])(
     "accepts %s",
     (t) => expect(isAffirmation(t)).toBe(true),
   );
@@ -34,6 +34,8 @@ describe("isAffirmation", () => {
     "ok, add a dessert",
     "can you place it?",
     "nahi",
+    "नहीं",
+    "हाँ लेकिन दो कर दो",
     "something spicy",
     "yes please and also tell me a long story about how the restaurant got its name today",
   ])("rejects %s", (t) => expect(isAffirmation(t)).toBe(false));

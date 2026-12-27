@@ -18,7 +18,7 @@ flowchart LR
     CORE["Commerce core<br/>search · menu · cart · preview ·<br/>place · track · cancel · simulator"]
   end
 
-  GROQ[("Groq: gpt-oss-120b,<br/>then qwen3.8-27b, gpt-oss-20b")]
+  GROQ[("Groq: gpt-oss-120b,<br/>then qwen3.8-27b, gpt-oss-20b,<br/>then Google Gemini")]
   DB[("Neon Postgres")]
 
   CD -- bearer token --> MCP
@@ -183,5 +183,6 @@ There's no background job. An order's status is computed from `placed_at`, its E
 | Genie calls its own `/mcp` over HTTP | one tool implementation, the same behaviour for every client | an extra hop of latency |
 | Stateless MCP (no sessions) | works on serverless, scales horizontally | no server-initiated notifications |
 | Lazy, clock-based simulator | no cron or worker needed | status only changes when someone reads it |
-| Groq free tier with a 3-model fallback chain | ₹0 to run | each model allows ~100 requests and 200k tokens a day, so heavy use makes Genie busy for a while (the MCP server needs no AI and is unaffected); replies are checked as a whole before being streamed |
+| Voice in the browser (Web Speech API) instead of a speech model | free, instant, no audio leaves the browser for our server | works in Chrome and Edge only; recognition quality depends on the browser |
+| Free models with a fallback chain (3 Groq models, then Gemini) | ₹0 to run | each model allows ~100 requests and 200k tokens a day, so heavy use makes Genie busy for a while (the MCP server needs no AI and is unaffected); replies are checked as a whole before being streamed |
 | Chat history kept in the browser | no extra storage or privacy surface | a refresh starts a new chat (carts and orders persist) |

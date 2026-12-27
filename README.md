@@ -6,7 +6,7 @@ AI food ordering for Twiggy: a commerce API, a remote MCP server (`/mcp`) and Ge
 - **MCP endpoint:** `https://twiggy-genie-brown-nu.vercel.app/mcp` (Streamable HTTP, `Authorization: Bearer <token>`)
 - **Architecture, data model and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
-**Stack (all free tiers):** Next.js 15 (App Router, TypeScript, Tailwind) on Vercel · Neon Postgres + Drizzle ORM · MCP server with `mcp-handler` / official MCP TypeScript SDK · Vercel AI SDK + Groq (`gpt-oss-120b`, falling back to `qwen3.8-27b` and `gpt-oss-20b`) · Vitest.
+**Stack (all free tiers):** Next.js 15 (App Router, TypeScript, Tailwind) on Vercel · Neon Postgres + Drizzle ORM · MCP server with `mcp-handler` / official MCP TypeScript SDK · Vercel AI SDK + Groq (`gpt-oss-120b`, falling back to `qwen3.8-27b`, `gpt-oss-20b` and Google Gemini) · Web Speech API for voice · Vitest.
 
 ## Feature status
 
@@ -21,9 +21,10 @@ AI food ordering for Twiggy: a commerce API, a remote MCP server (`/mcp`) and Ge
 | G1 Streaming + tool trace | ✅ Done | Streamed replies, a collapsible ✓/✗ chip for every tool call, live cart panel |
 | G2 Preference memory | ✅ Done | "Your usual" from past orders, re-checked against the current profile |
 | G3 Live tracking | ✅ Done | Server-Sent Events tracker card with progress bar in the chat |
-| Bonus: Hinglish | Partial | Genie replies in the user's language and understands Hindi confirmations ("haan", "theek hai", "order kar do") |
+| Bonus: Voice ordering | ✅ Done | 🎤 speak your order in English or Hindi (EN / हिं switch) and 🔊 hear Genie's replies, using the browser's built-in speech recognition and speech synthesis (Chrome / Edge) |
+| Bonus: Hinglish | ✅ Done | Genie replies in the user's language; confirmations understood in English, Hinglish ("haan", "theek hai", "order kar do") and Hindi script ("हाँ", "ठीक है"), with "nahi" / "नहीं" treated as no |
 | Bonus: time of day | Partial | Genie knows the current IST time; no dedicated time-based ranking |
-| Bonus: voice, group orders | Not done | |
+| Bonus: group orders | Not done | |
 
 ## Quick setup
 
@@ -46,6 +47,7 @@ Environment variables ([.env.example](.env.example)):
 | `AUTH_SECRET` | 32+ character secret that signs login and MCP tokens (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
 | `GROQ_API_KEY` | Groq API key (free tier) |
 | `GROQ_MODEL` / `GROQ_FALLBACK_MODELS` | Main model and the fallbacks tried when it hits its limit (defaults: `openai/gpt-oss-120b`, then `qwen/qwen3.8-27b,openai/gpt-oss-20b`) |
+| `GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_MODEL` | Optional: a free Google AI Studio key adds Gemini (default `gemini-2.5-flash`) as the last fallback |
 | `SIM_SPEED` | Order simulator speed-up (default 10: a 30-minute order is delivered in 3 minutes) |
 | `APP_URL` | Where `npm run eval` sends its requests (default `http://localhost:3000`) |
 
@@ -54,8 +56,8 @@ To deploy: import the repo in Vercel and set the same variables (`APP_URL` isn't
 ## Tests
 
 ```bash
-npm test           # 80 unit tests: diet/allergen rules, hours, ETA, simulator, cart fingerprint,
-                   # confirmation gate, reply check, "your usual", eval grader
+npm test           # 86 unit tests: diet/allergen rules, hours, ETA, simulator, cart fingerprint,
+                   # confirmation gate (incl. Hindi), reply check, "your usual", eval grader, voice text
 npm run test:int   # 26 integration tests against the database in .env: search, cart guardrails,
                    # confirmation flow (expired / reused / other user's / concurrent), isolation (cleans up after itself)
 ```
@@ -154,11 +156,12 @@ npx @modelcontextprotocol/inspector --cli <APP_URL>/mcp --transport http \
 
 Log in and open `/chat`. Genie connects to the app's own `/mcp` with the logged-in user's token, so it uses exactly the same tools as any external MCP client.
 
-- **Models:** Groq free tier. `openai/gpt-oss-120b` first, then `qwen/qwen3.8-27b`, then `openai/gpt-oss-20b` when a model hits its limit (each has its own free quota: 100 requests and 200k tokens a day, 8k tokens a minute). When all three are at their limit, Genie replies that it's busy and to try again shortly; the MCP server doesn't use the AI and is unaffected. Set with `GROQ_MODEL` and `GROQ_FALLBACK_MODELS`.
+- **Models:** free tiers. `openai/gpt-oss-120b` on Groq first, then `qwen/qwen3.8-27b`, then `openai/gpt-oss-20b` when a model hits its limit (each has its own free Groq quota: 100 requests and 200k tokens a day, 8k tokens a minute), then Google Gemini if its key is set. When every model is at its limit, Genie replies that it's busy and to try again shortly; the MCP server doesn't use the AI and is unaffected. Set with `GROQ_MODEL` and `GROQ_FALLBACK_MODELS`.
 - **Confirmation enforced in code** (`src/lib/agent/confirm.ts`): `place_order` only runs when the user's latest message is a clear "yes" (yes / ok / haan / go ahead … with no "but", "change", "?" etc.) answering a real `preview_order` in Genie's previous reply, with no cart change since. Genie fills in the `confirmation_id` itself, from that preview. Above ₹2,000 the user must say yes twice; only then is `acknowledge_high_value` set.
 - **Steps decided in code, not by the model:** after any cart change the next step is always the real `preview_order`, and a confirmed "yes" always triggers exactly that `place_order`. Models sometimes skipped the preview or claimed an order was placed when it wasn't, so these steps no longer depend on them.
 - **Limits:** 10 chat messages per minute per user (each message can take several model calls). History lives in the browser only; refreshing starts a new chat (cart and orders are saved).
 - **UI:** streaming replies, a collapsible chip per tool call (✓ / ✗ with the result), a live cart panel with a budget bar, and a preview card with **Yes, place order** / **Edit**.
+- **Voice:** tap 🎤 and speak (switch EN / हिं for English or Hindi); the words appear in the box as you talk and are sent when you stop. Speaking turns on 🔊, which reads each reply aloud (prices as "272 rupees"). Saying "yes" / "haan" / "हाँ" to a preview places the order through the same confirmation check as typing. Runs in the browser (Chrome or Edge, microphone permission needed), so it costs no server or AI quota.
 - **Live tracking:** after an order is placed (or tracked), the chat shows a tracker card with a progress bar that follows the order over Server-Sent Events (`GET /api/orders/:id/stream`, checked every 3 s). The stream closes after ~55 s (under Vercel's limit) and the browser reconnects by itself; it ends with a `done` event at DELIVERED or CANCELLED. Orders move 10× faster than real time (`SIM_SPEED`).
 - **"Your usual":** Genie knows the restaurant you order from most (ties go to the most recent) and your top dishes there, re-checked against your current diet and allergies and whether the restaurant is open. "My usual, please" or "same as last time" re-orders it, and a vague request can be answered with "Your usual, or something else?".
 
@@ -218,3 +221,4 @@ Per-intent results with every check and tool trace: [evals/results.md](evals/res
 | Phase 6 | Claude Code (Opus 5.5) | Wrote the order SSE stream, the live tracker card, and "your usual" (pure picker + 5 unit tests, re-check against the current profile); tested the stream with curl (status changes, cancel mid-stream, other user's order 404, no login 401) and the full usual → yes → delivered flow in the browser | Kept the 10× simulator speed, kept the demo accounts' test orders so "your usual" works in the demo, tracker inside the chat only (no orders page) |
 | Phase 7 | Claude Code (Opus 5.5) | Wrote the eval runner and an independent grader (with 12 unit tests), ran the 40 intents, analysed each failure against the dataset (separating real Genie bugs from intents the dataset can't satisfy), and fixed them: a code check that rejects invented prices / skipped lookups / tool names in text, closest alternatives on empty searches, looser search; plus grader fixes | Chose resume-on-quota runs, running the eval locally, and to fix every failure |
 | Phase 8 | Claude Code (Opus 5.5) | Checked the production build, scanned the full git history for secrets, wrote ARCHITECTURE.md and the README feature status, then tested the live deployment: pages, 401 on `/mcp` without a token, eval token, and the full MCP flow in MCP Inspector (safe search, allergen/diet refusals, fake and reused confirmation ids refused, place, track, cancel) | Deployed on Vercel myself and set the environment variables there; reviewed the README and ARCHITECTURE.md against the brief |
+| Bonus | Claude Code (Opus 5.5) | Added voice ordering (browser speech recognition in English/Hindi + read-aloud replies), Hindi-script confirmations in the confirmation gate with tests, and Google Gemini as a last fallback model; checked the voice controls in the browser | Chose voice as the bonus feature and Gemini as the extra free fallback; created the Gemini key and added it to Vercel myself |

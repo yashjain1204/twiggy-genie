@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
 import { getToolOrDynamicToolName, isToolUIPart, type UIMessage } from "ai";
 import { CartPanel, Markdown, OrderTracker, PreviewCard, ToolChip, toolResult, type Cart, type Order, type Preview, type ToolPart } from "./parts";
+import { useVoice, type VoiceLang } from "./voice";
 
 type Profile = { name: string; city: string; diet: string; allergens: string[]; budget: number };
 
@@ -39,6 +40,14 @@ export function ChatApp({ profile }: { profile: Profile }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const busy = status === "submitted" || status === "streaming";
 
+  // Voice: speak a request (English or Hindi); replies are read aloud when 🔊 is on.
+  const [voiceLang, setVoiceLang] = useState<VoiceLang>("en-IN");
+  const [readAloud, setReadAloud] = useState(false);
+  const voice = useVoice((text) => {
+    setReadAloud(true); // spoke to Genie, so hear the answer too
+    send(text);
+  });
+
   // Refresh the cart panel whenever a cart-changing tool call finishes.
   const cartVersion = useMemo(
     () => messages.flatMap(toolParts).filter((p) => CART_EFFECT.has(getToolOrDynamicToolName(p)) && toolResult(p)).length,
@@ -64,6 +73,15 @@ export function ChatApp({ profile }: { profile: Profile }) {
   }
 
   const lastAssistant = messages.findLast((m) => m.role === "assistant");
+
+  // Read each finished reply aloud.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && status === "ready" && readAloud && lastAssistant) {
+      voice.speak(lastAssistant.parts.map((p) => (p.type === "text" ? p.text : "")).join(" "));
+    }
+    wasBusy.current = busy;
+  }, [status, busy, readAloud, lastAssistant, voice]);
 
   // Only the newest card for each order follows it live (one stream per order).
   const liveTracker = useMemo(() => {
@@ -154,17 +172,42 @@ export function ChatApp({ profile }: { profile: Profile }) {
           <div ref={bottomRef} />
         </div>
 
+        {voice.error && <p className="border-t border-stone-200 px-3 pt-2 text-xs text-red-700">{voice.error}</p>}
         <form
-          className="flex gap-2 border-t border-stone-200 p-3"
+          className="flex items-center gap-2 border-t border-stone-200 p-3"
           onSubmit={(e) => {
             e.preventDefault();
             send(input);
           }}
         >
+          {voice.canListen && (
+            <>
+              <button
+                type="button"
+                onClick={() => (voice.listening ? voice.stop() : voice.listen(voiceLang))}
+                disabled={busy}
+                className={`btn-secondary shrink-0 px-3 ${voice.listening ? "animate-pulse border-red-400 text-red-600" : ""}`}
+                aria-label={voice.listening ? "Stop listening" : "Speak your order"}
+                title={voice.listening ? "Stop listening" : "Speak your order"}
+              >
+                🎤
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoiceLang(voiceLang === "en-IN" ? "hi-IN" : "en-IN")}
+                className="shrink-0 rounded-md border border-stone-300 px-2 py-1 text-xs font-semibold text-stone-600 hover:border-brand-500"
+                title="Language you speak in"
+                aria-label={`Speaking language: ${voiceLang === "en-IN" ? "English" : "Hindi"}. Click to switch.`}
+              >
+                {voiceLang === "en-IN" ? "EN" : "हिं"}
+              </button>
+            </>
+          )}
           <textarea
             ref={inputRef}
             rows={1}
-            value={input}
+            value={voice.listening ? voice.interim || "Listening…" : input}
+            readOnly={voice.listening}
             maxLength={2000}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -173,10 +216,24 @@ export function ChatApp({ profile }: { profile: Profile }) {
                 send(input);
               }
             }}
-            placeholder="e.g. paneer biryani under ₹350"
+            placeholder={voice.canListen ? "Type, or tap 🎤 and speak" : "e.g. paneer biryani under ₹350"}
             className="input resize-none"
             aria-label="Message Genie"
           />
+          {voice.canSpeak && (
+            <button
+              type="button"
+              onClick={() => {
+                if (readAloud) voice.silence();
+                setReadAloud(!readAloud);
+              }}
+              className={`btn-secondary shrink-0 px-3 ${readAloud ? "border-brand-500 text-brand-700" : ""}`}
+              aria-label={readAloud ? "Stop reading replies aloud" : "Read replies aloud"}
+              title={readAloud ? "Replies are read aloud" : "Read replies aloud"}
+            >
+              {readAloud ? "🔊" : "🔈"}
+            </button>
+          )}
           <button type="submit" className="btn-primary" disabled={busy || !input.trim()}>
             Send
           </button>
